@@ -15,6 +15,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ClientRow } from "@/lib/clients";
 import { buildClientsHref, type ClientListParams } from "@/lib/clients/filters";
+import { WhatsAppButton } from "@/components/whatsapp-button";
 
 const TYPE_LABEL = { person: "Pessoa", company: "Empresa" } as const;
 
@@ -118,10 +119,13 @@ export function ClientsTable({
               </InfoRow>
               <InfoRow label="Telefone">
                 {selected.phone ? (
-                  <a href={`tel:${selected.phone}`} className="underline underline-offset-4">
-                    {selected.phone}
-                  </a>
-                ) : (
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <a href={`tel:${selected.phone}`} className="underline underline-offset-4">
+                {selected.phone}
+              </a>
+              <WhatsAppButton phone={selected.phone} name={selected.name} />
+            </span>
+          ) : (
                   "—"
                 )}
               </InfoRow>

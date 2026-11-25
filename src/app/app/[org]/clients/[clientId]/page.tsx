@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getClient } from "@/lib/clients";
+import { WhatsAppButton } from "@/components/whatsapp-button";
 import { ArchiveButton } from "./archive-button";
 
 export const instant = false;
@@ -105,9 +106,12 @@ export default async function ClientDetailPage({
         </Item>
         <Item label="Telefone">
           {client.phone ? (
-            <a href={`tel:${client.phone}`} className="underline underline-offset-4">
-              {client.phone}
-            </a>
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <a href={`tel:${client.phone}`} className="underline underline-offset-4">
+                {client.phone}
+              </a>
+              <WhatsAppButton phone={client.phone} name={client.name} />
+            </span>
           ) : (
             "—"
           )}
