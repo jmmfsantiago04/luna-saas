@@ -154,3 +154,36 @@ export const clientInteractions = pgTable("client_interactions", {
 }, (t) => [
   index("client_interactions_timeline_idx").on(t.organizationId, t.clientId, t.occurredAt),
 ]);
+
+/** Catalog services: tenant-scoped packages (duration, price in cents, deliverables). */
+export const services = pgTable("services", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  description: text("description"),
+  durationMinutes: integer("duration_minutes").notNull(),
+  priceCents: integer("price_cents").notNull(),
+  extraHourPriceCents: integer("extra_hour_price_cents"),
+  plusTravel: boolean("plus_travel").notNull().default(false),
+  deliverables: text("deliverables").array().notNull().default(sql`'{}'::text[]`),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  archivedAt: timestamp("archived_at"),
+}, (t) => [
+  index("services_org_idx").on(t.organizationId),
+  index("services_org_archived_idx").on(t.organizationId, t.archivedAt),
+  uniqueIndex("services_org_lower_name_idx").on(t.organizationId, sql`lower(${t.name})`),
+]);
+
+/** Per-org commercial conditions (reservation, discounts, delivery windows). No hidden defaults. */
+export const organizationCommercialSettings = pgTable("organization_commercial_settings", {
+  organizationId: uuid("organization_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
+  reservationPercent: integer("reservation_percent"),
+  cashDiscountPercent: integer("cash_discount_percent"),
+  storiesDeliveryDays: integer("stories_delivery_days"),
+  galleryDeliveryDays: integer("gallery_delivery_days"),
+  alignmentDaysBefore: integer("alignment_days_before"),
+  notes: text("notes"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});

@@ -71,6 +71,13 @@
       "when": 1795799648203,
       "tag": "0009_client_sources_and_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795804810926,
+      "tag": "0010_services_and_commercial_settings",
+      "breakpoints": true
     }
   ]
 }
