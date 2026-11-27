@@ -5,7 +5,6 @@ export const CLIENT_NAME_MAX = 200;
 export const CLIENT_EMAIL_MAX = 320;
 export const CLIENT_PHONE_MAX = 40;
 export const CLIENT_CONTACT_MAX = 200;
-export const CLIENT_SOURCE_MAX = 120;
 export const CLIENT_NOTES_MAX = 5_000;
 export const CLIENT_DOCUMENT_MAX = 20;
 export const CLIENT_ADDRESS_MAX = 200;
@@ -19,6 +18,22 @@ export const CLIENT_TAG_MAX = 40;
 
 export const clientTypes = ["person", "company"] as const;
 export type ClientType = (typeof clientTypes)[number];
+
+/**
+ * Optional UUID (sourceId / categoryId): missing / null / whitespace-only => null.
+ * Non-strings are rejected (no coercion). Non-UUID strings fail the format check.
+ */
+function optionalUuid(label: string) {
+  return z.preprocess((value) => {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    return trimmed.length === 0 ? null : trimmed;
+  }, z.union([
+    z.null(),
+    z.uuid(`${label} inválida`),
+  ]));
+}
 
 /**
  * Optional text: missing / null / whitespace-only => null.
@@ -91,7 +106,8 @@ export const clientFieldsSchema = z
     email: optionalEmail,
     phone: optionalText(CLIENT_PHONE_MAX, "Telefone"),
     contact: optionalText(CLIENT_CONTACT_MAX, "Contato"),
-    source: optionalText(CLIENT_SOURCE_MAX, "Origem"),
+    sourceId: optionalUuid("Origem"),
+    categoryId: optionalUuid("Categoria"),
     notes: optionalText(CLIENT_NOTES_MAX, "Notas"),
     document: optionalText(CLIENT_DOCUMENT_MAX, "Documento"),
     birthDate: optionalDate,

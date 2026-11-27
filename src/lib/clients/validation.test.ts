@@ -11,6 +11,8 @@ const base = {
   type: "person" as const,
 };
 
+const UUID = "550e8400-e29b-41d4-a716-446655440000";
+
 describe("clientFieldsSchema", () => {
   it("accepts valid person and company", () => {
     const person = parseClientFields({ ...base });
@@ -21,7 +23,8 @@ describe("clientFieldsSchema", () => {
       assert.equal(person.data.email, null);
       assert.equal(person.data.phone, null);
       assert.equal(person.data.contact, null);
-      assert.equal(person.data.source, null);
+      assert.equal(person.data.sourceId, null);
+      assert.equal(person.data.categoryId, null);
       assert.equal(person.data.notes, null);
     }
 
@@ -52,7 +55,8 @@ describe("clientFieldsSchema", () => {
       email: "  ",
       phone: "",
       contact: null,
-      source: undefined,
+      sourceId: undefined,
+      categoryId: "  ",
       notes: "\t\n",
     });
     assert.equal(parsed.success, true);
@@ -60,7 +64,8 @@ describe("clientFieldsSchema", () => {
       assert.equal(parsed.data.email, null);
       assert.equal(parsed.data.phone, null);
       assert.equal(parsed.data.contact, null);
-      assert.equal(parsed.data.source, null);
+      assert.equal(parsed.data.sourceId, null);
+      assert.equal(parsed.data.categoryId, null);
       assert.equal(parsed.data.notes, null);
     }
   });
@@ -86,6 +91,43 @@ describe("clientFieldsSchema", () => {
   it("rejects non-string optionals and unexpected keys (strict)", () => {
     assert.equal(parseClientFields({ ...base, phone: 11999999999 }).success, false);
     assert.equal(parseClientFields({ ...base, email: { a: 1 } }).success, false);
+    assert.equal(
+      parseClientFields({ ...base, organizationId: "should-not-pass" }).success,
+      false,
+    );
+    assert.equal(clientFieldsSchema.safeParse({ ...base, extra: true }).success, false);
+  });
+
+  it("accepts valid sourceId and categoryId UUIDs and trims them", () => {
+    const parsed = parseClientFields({
+      ...base,
+      sourceId: `  ${UUID}  `,
+      categoryId: UUID,
+    });
+    assert.equal(parsed.success, true);
+    if (parsed.success) {
+      assert.equal(parsed.data.sourceId, UUID);
+      assert.equal(parsed.data.categoryId, UUID);
+    }
+  });
+
+  it("maps empty/whitespace sourceId and categoryId to null; rejects invalid UUIDs", () => {
+    const empty = parseClientFields({ ...base, sourceId: "", categoryId: "\t" });
+    assert.equal(empty.success, true);
+    if (empty.success) {
+      assert.equal(empty.data.sourceId, null);
+      assert.equal(empty.data.categoryId, null);
+    }
+
+    assert.equal(parseClientFields({ ...base, sourceId: "not-a-uuid" }).success, false);
+    assert.equal(parseClientFields({ ...base, categoryId: "123" }).success, false);
+    assert.equal(parseClientFields({ ...base, sourceId: 1 }).success, false);
+    assert.equal(parseClientFields({ ...base, categoryId: { id: UUID } }).success, false);
+  });
+
+  it("rejects the old source text field and other unexpected keys (strict)", () => {
+    assert.equal(parseClientFields({ ...base, source: "Instagram" }).success, false);
+    assert.equal(parseClientFields({ ...base, source: null }).success, false);
     assert.equal(
       parseClientFields({ ...base, organizationId: "should-not-pass" }).success,
       false,

@@ -10,6 +10,11 @@ import type { ClientFormKey, ClientFormState, ClientFormValues } from "./actions
 
 type FormAction = (state: ClientFormState, formData: FormData) => Promise<ClientFormState>;
 
+export type ClientLookupOption = { id: string; name: string; archived?: boolean };
+
+const selectClassName =
+  "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
+
 function FieldError({ messages }: { messages?: string[] }) {
   if (!messages?.length) return null;
   return <p className="text-sm text-destructive">{messages[0]}</p>;
@@ -55,15 +60,56 @@ function TextField({
   );
 }
 
+function LookupSelect({
+  name,
+  label,
+  emptyLabel,
+  values,
+  errors,
+  options,
+}: {
+  name: "sourceId" | "categoryId";
+  label: string;
+  emptyLabel: string;
+  values: ClientFormValues;
+  errors: Record<string, string[] | undefined>;
+  options: ClientLookupOption[];
+}) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={name}>{label}</Label>
+      <select
+        id={name}
+        name={name}
+        defaultValue={values[name] ?? ""}
+        aria-invalid={!!errors[name]}
+        className={selectClassName}
+      >
+        <option value="">{emptyLabel}</option>
+        {options.map((opt) => (
+          <option key={opt.id} value={opt.id}>
+            {opt.archived ? `${opt.name} (arquivada)` : opt.name}
+          </option>
+        ))}
+      </select>
+      <FieldError messages={errors[name]} />
+    </div>
+  );
+}
+
 export function ClientForm({
   action,
   initial = {},
+  sources = [],
+  categories = [],
   extended = false,
   submitLabel = "Salvar cliente",
   cancelHref,
 }: {
   action: FormAction;
   initial?: ClientFormValues;
+  sources?: ClientLookupOption[];
+  categories?: ClientLookupOption[];
   /** Mostra os campos da ficha completa (documento, endereço, redes, tags). */
   extended?: boolean;
   submitLabel?: string;
@@ -111,7 +157,22 @@ export function ClientForm({
           <TextField values={v} errors={e} name="email" label="Email" type="email" max={320} />
           <TextField values={v} errors={e} name="phone" label="Telefone" type="tel" max={40} />
           <TextField values={v} errors={e} name="contact" label="Contato" max={200} placeholder="Pessoa de referência" />
-          <TextField values={v} errors={e} name="source" label="Origem" max={120} placeholder="Instagram, indicação..." />
+          <LookupSelect
+            values={v}
+            errors={e}
+            name="sourceId"
+            label="Origem"
+            emptyLabel="Sem origem"
+            options={sources}
+          />
+          <LookupSelect
+            values={v}
+            errors={e}
+            name="categoryId"
+            label="Categoria"
+            emptyLabel="Sem categoria"
+            options={categories}
+          />
         </div>
 
         <div className="space-y-2">

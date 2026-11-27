@@ -119,9 +119,14 @@ describe("clients data layer (integration, neon dev)", { concurrency: false }, a
   const { listClientInteractions, createClientInteraction } = await import(
     "@/lib/clients/interactions"
   );
-  const { createClientInteractionAction } = await import("@/app/app/[org]/clients/actions");
+  const { listClientSources, listClientCategories, createClientSource, createClientCategory, archiveClientSource } =
+    await import("@/lib/clients/lookups");
+  const { createClientInteractionAction, createClientSourceAction } = await import(
+    "@/app/app/[org]/clients/actions"
+  );
 
-  const { users, organizations, organizationMembers, clients, clientInteractions } = schema;
+  const { users, organizations, organizationMembers, clients, clientInteractions, clientSources, clientCategories } =
+    schema;
 
   async function cleanupFixtures() {
     const orgRows = await db
@@ -132,6 +137,8 @@ describe("clients data layer (integration, neon dev)", { concurrency: false }, a
     if (orgIds.length > 0) {
       await db.delete(clientInteractions).where(inArray(clientInteractions.organizationId, orgIds));
       await db.delete(clients).where(inArray(clients.organizationId, orgIds));
+      await db.delete(clientSources).where(inArray(clientSources.organizationId, orgIds));
+      await db.delete(clientCategories).where(inArray(clientCategories.organizationId, orgIds));
       await db.delete(organizationMembers).where(inArray(organizationMembers.organizationId, orgIds));
       await db.delete(organizations).where(inArray(organizations.id, orgIds));
     }
@@ -235,13 +242,17 @@ describe("clients data layer (integration, neon dev)", { concurrency: false }, a
     const invalid = await updateClient(slugA, ids.clientA, { name: "X", type: "nope" });
     assert.equal(invalid.ok, false);
 
+    const source = await createClientSource(slugA, { name: "web" });
+    assert.equal(source.ok, true);
+    if (!source.ok) return;
+
     const ok = await updateClient(slugA, ids.clientA, {
       name: "Alpha Updated",
       type: "person",
       email: "alpha@crm.test",
       phone: "11999990000",
       contact: "João",
-      source: "web",
+      sourceId: source.id,
       notes: "n2",
     });
     assert.equal(ok.ok, true);
@@ -249,6 +260,8 @@ describe("clients data layer (integration, neon dev)", { concurrency: false }, a
     assert.equal(after.name, "Alpha Updated");
     assert.equal(after.type, "person");
     assert.equal(after.phone, "11999990000");
+    assert.equal(after.sourceId, source.id);
+    assert.equal(after.sourceName, "web");
     assert.ok(after.updatedAt.getTime() >= before.updatedAt.getTime());
     assert.equal(after.organizationId, ids.orgA);
   });
@@ -550,5 +563,266 @@ describe("clients data layer (integration, neon dev)", { concurrency: false }, a
       isNotFound,
     );
     assert.equal(await countRows(), 1);
+  });
+
+  it("createClient can use a source and category from the same org", async () => {
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA });
+    const source = await createClientSource(slugA, { name: "Instagram" });
+    const category = await createClientCategory(slugA, { name: "Casamento" });
+    assert.equal(source.ok, true);
+    assert.equal(category.ok, true);
+    if (!source.ok || !category.ok) return;
+
+    const created = await createClient(slugA, {
+      name: "Cliente com origem",
+      type: "person",
+      sourceId: source.id,
+      categoryId: category.id,
+    });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+
+    const row = await getClient(slugA, created.id);
+    assert.equal(row.organizationId, ids.orgA);
+    assert.equal(row.sourceId, source.id);
+    assert.equal(row.sourceName, "Instagram");
+    assert.equal(row.categoryId, category.id);
+    assert.equal(row.categoryName, "Casamento");
+  });
+
+  it("rejects another org's sourceId or categoryId and does not save", async () => {
+    sessionBox.current = asSession({ id: ids.ownerB, email: emailB });
+    const sourceB = await createClientSource(slugB, { name: "Origem B apenas" });
+    const categoryB = await createClientCategory(slugB, { name: "Categoria B apenas" });
+    assert.equal(sourceB.ok, true);
+    assert.equal(categoryB.ok, true);
+    if (!sourceB.ok || !categoryB.ok) return;
+
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA });
+    const before = await db
+      .select({ id: clients.id })
+      .from(clients)
+      .where(eq(clients.organizationId, ids.orgA));
+
+    const created = await createClient(slugA, {
+      name: "Não deve nascer",
+      type: "person",
+      sourceId: sourceB.id,
+      categoryId: categoryB.id,
+    });
+    assert.equal(created.ok, false);
+    if (created.ok) return;
+    assert.deepEqual(created.fieldErrors?.sourceId, ["Origem inválida"]);
+    assert.deepEqual(created.fieldErrors?.categoryId, ["Categoria inválida"]);
+
+    const after = await db
+      .select({ id: clients.id })
+      .from(clients)
+      .where(eq(clients.organizationId, ids.orgA));
+    assert.equal(after.length, before.length);
+
+    const updated = await updateClient(slugA, ids.clientA, {
+      name: "Alpha Updated",
+      type: "person",
+      sourceId: sourceB.id,
+    });
+    assert.equal(updated.ok, false);
+    if (!updated.ok) assert.deepEqual(updated.fieldErrors?.sourceId, ["Origem inválida"]);
+    const row = await getClient(slugA, ids.clientA);
+    assert.notEqual(row.sourceId, sourceB.id);
+  });
+
+  it("lists sources and categories only for the session org and notFound across orgs", async () => {
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA });
+    const sourceA = await createClientSource(slugA, { name: "Origem lista A" });
+    const categoryA = await createClientCategory(slugA, { name: "Categoria lista A" });
+    assert.equal(sourceA.ok, true);
+    assert.equal(categoryA.ok, true);
+
+    sessionBox.current = asSession({ id: ids.ownerB, email: emailB });
+    const sourceB = await createClientSource(slugB, { name: "Origem lista B" });
+    const categoryB = await createClientCategory(slugB, { name: "Categoria lista B" });
+    assert.equal(sourceB.ok, true);
+    assert.equal(categoryB.ok, true);
+    if (!sourceA.ok || !sourceB.ok) return;
+
+    const listedB = await listClientSources(slugB);
+    assert.equal(listedB.some((item) => item.name === "Origem lista B"), true);
+    assert.equal(listedB.some((item) => item.name === "Origem lista A"), false);
+    const catsB = await listClientCategories(slugB);
+    assert.equal(catsB.some((item) => item.name === "Categoria lista B"), true);
+    assert.equal(catsB.some((item) => item.name === "Categoria lista A"), false);
+
+    await assert.rejects(async () => listClientSources(slugA), isNotFound);
+    await assert.rejects(async () => listClientCategories(slugA), isNotFound);
+    await assert.rejects(async () => createClientSource(slugA, { name: "hack" }), isNotFound);
+    await assert.rejects(async () => archiveClientSource(slugA, sourceA.id), isNotFound);
+
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA });
+    const listedA = await listClientSources(slugA);
+    assert.equal(listedA.some((item) => item.name === "Origem lista A"), true);
+    assert.equal(listedA.some((item) => item.name === "Origem lista B"), false);
+  });
+
+  it("archived source stays on existing client but is hidden and unusable for new ones", async () => {
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA });
+    const source = await createClientSource(slugA, { name: "Para arquivar" });
+    const category = await createClientCategory(slugA, { name: "Categoria estável" });
+    assert.equal(source.ok, true);
+    assert.equal(category.ok, true);
+    if (!source.ok || !category.ok) return;
+
+    const created = await createClient(slugA, {
+      name: "Cliente da origem arquivada",
+      type: "person",
+      sourceId: source.id,
+      categoryId: category.id,
+    });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+
+    await archiveClientSource(slugA, source.id);
+
+    const active = await listClientSources(slugA);
+    assert.equal(active.some((item) => item.id === source.id), false);
+
+    const withArchived = await listClientSources(slugA, { includeArchived: true });
+    const archivedRow = withArchived.find((item) => item.id === source.id);
+    assert.ok(archivedRow);
+    assert.ok(archivedRow.archivedAt);
+
+    const existing = await getClient(slugA, created.id);
+    assert.equal(existing.sourceId, source.id);
+    assert.equal(existing.sourceName, "Para arquivar");
+
+    const kept = await updateClient(slugA, created.id, {
+      name: "Cliente da origem arquivada",
+      type: "person",
+      sourceId: source.id,
+      categoryId: category.id,
+    });
+    assert.equal(kept.ok, true);
+
+    const fresh = await createClient(slugA, {
+      name: "Cliente novo não pode usar origem arquivada",
+      type: "person",
+      sourceId: source.id,
+    });
+    assert.equal(fresh.ok, false);
+    if (!fresh.ok) assert.deepEqual(fresh.fieldErrors?.sourceId, ["Origem inválida"]);
+  });
+
+  it("rejects a duplicate lookup name in the same org, case-insensitively, but allows it in another org", async () => {
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA });
+    const first = await createClientSource(slugA, { name: "Instagram Ads" });
+    assert.equal(first.ok, true);
+    const dup = await createClientSource(slugA, { name: "  instagram ads  " });
+    assert.equal(dup.ok, false);
+    if (!dup.ok) assert.deepEqual(dup.fieldErrors?.name, ["Já existe uma origem com esse nome"]);
+
+    const cat = await createClientCategory(slugA, { name: "Ensaio Plus" });
+    assert.equal(cat.ok, true);
+    const catDup = await createClientCategory(slugA, { name: "ensaio plus" });
+    assert.equal(catDup.ok, false);
+    if (!catDup.ok) assert.deepEqual(catDup.fieldErrors?.name, ["Já existe uma categoria com esse nome"]);
+
+    sessionBox.current = asSession({ id: ids.ownerB, email: emailB });
+    const other = await createClientSource(slugB, { name: "Instagram Ads" });
+    assert.equal(other.ok, true);
+  });
+
+  it("sourceId and categoryId filters stay in-org", async () => {
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA });
+    const sourceA = await createClientSource(slugA, { name: "Filtro origem A" });
+    const categoryA = await createClientCategory(slugA, { name: "Filtro categoria A" });
+    assert.equal(sourceA.ok, true);
+    assert.equal(categoryA.ok, true);
+    if (!sourceA.ok || !categoryA.ok) return;
+
+    const a1 = await createClient(slugA, {
+      name: "Filtro A1",
+      type: "person",
+      sourceId: sourceA.id,
+      categoryId: categoryA.id,
+    });
+    const a2 = await createClient(slugA, { name: "Filtro A2", type: "person" });
+    assert.equal(a1.ok, true);
+    assert.equal(a2.ok, true);
+
+    sessionBox.current = asSession({ id: ids.ownerB, email: emailB });
+    const sourceB = await createClientSource(slugB, { name: "Filtro origem B" });
+    assert.equal(sourceB.ok, true);
+    if (!sourceB.ok) return;
+    const b1 = await createClient(slugB, { name: "Filtro B1", type: "person", sourceId: sourceB.id });
+    assert.equal(b1.ok, true);
+
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA });
+    const bySource = await listClients(slugA, { sourceId: sourceA.id });
+    assert.equal(bySource.ok, true);
+    if (!bySource.ok) return;
+    assert.ok(bySource.items.every((row) => row.sourceId === sourceA.id && row.organizationId === ids.orgA));
+    assert.ok(bySource.items.some((row) => row.name === "Filtro A1"));
+    assert.equal(bySource.items.some((row) => row.name === "Filtro A2" || row.name === "Filtro B1"), false);
+
+    const byCategory = await listClients(slugA, { categoryId: categoryA.id });
+    assert.equal(byCategory.ok, true);
+    if (!byCategory.ok) return;
+    assert.ok(byCategory.items.every((row) => row.categoryId === categoryA.id && row.organizationId === ids.orgA));
+
+    const crossed = await listClients(slugA, { sourceId: sourceB.id });
+    assert.equal(crossed.ok, true);
+    if (!crossed.ok) return;
+    assert.equal(crossed.items.length, 0);
+    assert.equal(crossed.items.some((row) => row.name === "Filtro B1"), false);
+
+    sessionBox.current = asSession({ id: ids.ownerB, email: emailB });
+    await assert.rejects(async () => listClients(slugA, { sourceId: sourceA.id }), isNotFound);
+  });
+
+  it("createClientSourceAction ignores organizationId in FormData and stamps the session org", async () => {
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA });
+
+    function sourceFormData(overrides: Record<string, string> = {}) {
+      const formData = new FormData();
+      formData.set("name", "Origem da action");
+      for (const [key, value] of Object.entries(overrides)) formData.set(key, value);
+      return formData;
+    }
+
+    const countNamed = async () => {
+      const rows = await db
+        .select({ id: clientSources.id })
+        .from(clientSources)
+        .where(eq(clientSources.name, "Origem da action"));
+      return rows.length;
+    };
+
+    assert.equal(await countNamed(), 0);
+
+    const invalid = await createClientSourceAction(slugA, {}, sourceFormData({ name: "   " }));
+    assert.equal(invalid.ok, undefined);
+    assert.equal(invalid.error, "Dados inválidos");
+    assert.ok(invalid.fieldErrors?.name);
+    assert.equal(await countNamed(), 0);
+
+    const saved = await createClientSourceAction(slugA, {}, sourceFormData({ organizationId: ids.orgB }));
+    assert.equal(saved.ok, true);
+    assert.equal(await countNamed(), 1);
+
+    const [row] = await db
+      .select()
+      .from(clientSources)
+      .where(eq(clientSources.name, "Origem da action"))
+      .limit(1);
+    assert.ok(row);
+    assert.equal(row.organizationId, ids.orgA);
+    assert.notEqual(row.organizationId, ids.orgB);
+
+    sessionBox.current = asSession({ id: ids.ownerB, email: emailB });
+    await assert.rejects(
+      async () => createClientSourceAction(slugA, {}, sourceFormData({ name: "Outra origem da action" })),
+      isNotFound,
+    );
+    assert.equal(await countNamed(), 1);
   });
 });

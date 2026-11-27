@@ -39,7 +39,7 @@ export function ClientsTable({
 }: {
   slug: string;
   items: ClientRow[];
-  filters: Pick<ClientListParams, "q" | "tag" | "status">;
+  filters: Pick<ClientListParams, "q" | "tag" | "sourceId" | "categoryId" | "status">;
 }) {
   const [selected, setSelected] = useState<ClientRow | null>(null);
 
@@ -72,7 +72,7 @@ export function ClientsTable({
                 <TableCell>{TYPE_LABEL[client.type]}</TableCell>
                 <TableCell>{dash(client.email)}</TableCell>
                 <TableCell>{dash(client.phone)}</TableCell>
-                <TableCell>{dash(client.source)}</TableCell>
+                <TableCell>{dash(client.sourceName)}</TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1">
                     {client.tags.length === 0
@@ -81,7 +81,7 @@ export function ClientsTable({
                           <Badge
                             key={t}
                             variant={t === filters.tag ? "default" : "secondary"}
-                            render={<Link href={buildClientsHref(slug, { q: filters.q, status: filters.status, tag: t })} />}
+                            render={<Link href={buildClientsHref(slug, { q: filters.q, status: filters.status, tag: t, sourceId: filters.sourceId, categoryId: filters.categoryId })} />}
                             title={`Filtrar pela tag ${t}`}
                           >
                             {t}
@@ -130,7 +130,8 @@ export function ClientsTable({
                 )}
               </InfoRow>
               <InfoRow label="Contato">{dash(selected.contact)}</InfoRow>
-              <InfoRow label="Origem">{dash(selected.source)}</InfoRow>
+              <InfoRow label="Origem">{dash(selected.sourceName)}</InfoRow>
+              <InfoRow label="Categoria">{dash(selected.categoryName)}</InfoRow>
               <InfoRow label="Observações">
                 <span className="whitespace-pre-line">{dash(selected.notes)}</span>
               </InfoRow>

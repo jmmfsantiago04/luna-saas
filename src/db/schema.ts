@@ -79,6 +79,30 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
   usedAt: timestamp("used_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [index("password_reset_tokens_user_created_idx").on(t.userId, t.createdAt)]);
+export const clientSources = pgTable("client_sources", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  archivedAt: timestamp("archived_at"),
+}, (t) => [
+  index("client_sources_org_idx").on(t.organizationId),
+  uniqueIndex("client_sources_org_lower_name_idx").on(t.organizationId, sql`lower(${t.name})`),
+]);
+
+export const clientCategories = pgTable("client_categories", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  archivedAt: timestamp("archived_at"),
+}, (t) => [
+  index("client_categories_org_idx").on(t.organizationId),
+  uniqueIndex("client_categories_org_lower_name_idx").on(t.organizationId, sql`lower(${t.name})`),
+]);
+
 export const clientType = pgEnum("client_type", ["person", "company"]);
 
 /** CRM clients: tenant-scoped contacts, not login users. Email is optional and not unique. */
@@ -90,7 +114,8 @@ export const clients = pgTable("clients", {
   email: text("email"),
   phone: text("phone"),
   contact: text("contact"),
-  source: text("source"),
+  sourceId: uuid("source_id").references(() => clientSources.id, { onDelete: "restrict" }),
+  categoryId: uuid("category_id").references(() => clientCategories.id, { onDelete: "restrict" }),
   notes: text("notes"),
   // Ficha completa (opcionais)
   document: text("document"), // CPF ou CNPJ
@@ -110,6 +135,8 @@ export const clients = pgTable("clients", {
   index("clients_org_name_idx").on(t.organizationId, t.name),
   index("clients_org_email_idx").on(t.organizationId, t.email),
   index("clients_org_archived_at_idx").on(t.organizationId, t.archivedAt),
+  index("clients_org_source_id_idx").on(t.organizationId, t.sourceId),
+  index("clients_org_category_id_idx").on(t.organizationId, t.categoryId),
 ]);
 
 export const interactionType = pgEnum("interaction_type", INTERACTION_TYPES);

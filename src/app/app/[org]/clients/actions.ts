@@ -11,10 +11,17 @@ import {
   updateClient,
   type ClientFieldErrors,
 } from "@/lib/clients";
+import {
+  archiveClientCategory,
+  archiveClientSource,
+  createClientCategory,
+  createClientSource,
+  type LookupFieldErrors,
+} from "@/lib/clients/lookups";
 import { parseInteractionFields } from "@/lib/clients/interaction-validation";
 import { createClientInteraction } from "@/lib/clients/interactions";
 
-const BASIC_KEYS = ["name", "type", "email", "phone", "contact", "source", "notes"] as const;
+const BASIC_KEYS = ["name", "type", "email", "phone", "contact", "sourceId", "categoryId", "notes"] as const;
 const EXTRA_KEYS = [
   "document",
   "birthDate",
@@ -86,6 +93,65 @@ export async function restoreClientAction(slug: string, clientId: string) {
   revalidatePath(`/app/${slug}/clients`);
   revalidatePath(`/app/${slug}/clients/${clientId}`);
 }
+
+export type LookupFormValues = {
+  name: string;
+};
+
+export type LookupFormState = {
+  error?: string;
+  fieldErrors?: LookupFieldErrors;
+  values?: LookupFormValues;
+  ok?: boolean;
+};
+
+/** Só lê o nome: organizationId vem da sessão, nunca do FormData. */
+function lookupNameFromForm(formData: FormData) {
+  const value = formData.get("name");
+  return typeof value === "string" ? value : "";
+}
+
+function revalidateLookupPaths(slug: string) {
+  revalidatePath(`/app/${slug}/clients`);
+  revalidatePath(`/app/${slug}/clients/options`);
+}
+
+export async function createClientSourceAction(
+  slug: string,
+  _prev: LookupFormState,
+  formData: FormData,
+): Promise<LookupFormState> {
+  const values = { name: lookupNameFromForm(formData) };
+  const result = await createClientSource(slug, values);
+  if (!result.ok) return { error: result.error, fieldErrors: result.fieldErrors, values };
+
+  revalidateLookupPaths(slug);
+  return { ok: true };
+}
+
+export async function archiveClientSourceAction(slug: string, id: string) {
+  await archiveClientSource(slug, id);
+  revalidateLookupPaths(slug);
+}
+
+export async function createClientCategoryAction(
+  slug: string,
+  _prev: LookupFormState,
+  formData: FormData,
+): Promise<LookupFormState> {
+  const values = { name: lookupNameFromForm(formData) };
+  const result = await createClientCategory(slug, values);
+  if (!result.ok) return { error: result.error, fieldErrors: result.fieldErrors, values };
+
+  revalidateLookupPaths(slug);
+  return { ok: true };
+}
+
+export async function archiveClientCategoryAction(slug: string, id: string) {
+  await archiveClientCategory(slug, id);
+  revalidateLookupPaths(slug);
+}
+
 export type InteractionFormValues = {
   type: string;
   content: string;

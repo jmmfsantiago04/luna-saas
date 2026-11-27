@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { listClients, listClientTags } from "@/lib/clients";
+import { listClientCategories, listClientSources } from "@/lib/clients/lookups";
 import {
   buildClientsHref as buildHref,
   parseClientListParams as parseFilters,
@@ -24,7 +25,12 @@ export default async function ClientsPage({
   await connection();
   const { org: slug } = await params;
   const filters = parseFilters(await searchParams);
-  const [result, allTags] = await Promise.all([listClients(slug, filters), listClientTags(slug)]);
+  const [result, allTags, sources, categories] = await Promise.all([
+    listClients(slug, filters),
+    listClientTags(slug),
+    listClientSources(slug),
+    listClientCategories(slug),
+  ]);
 
   if (!result.ok) {
     return (
@@ -41,9 +47,17 @@ export default async function ClientsPage({
   }
 
   const { items, total, page, pageCount } = result;
-  const { q, tag, status } = filters;
-  const hasFilters = Boolean(q || tag);
+  const { q, tag, sourceId, categoryId, status } = filters;
+  const hasFilters = Boolean(q || tag || sourceId || categoryId);
   const tagOptions = tag && !allTags.includes(tag) ? [tag, ...allTags] : allTags;
+  const sourceOptions =
+    sourceId && !sources.some((item) => item.id === sourceId)
+      ? [{ id: sourceId, name: items.find((item) => item.sourceId === sourceId)?.sourceName ?? "Origem selecionada" }, ...sources]
+      : sources;
+  const categoryOptions =
+    categoryId && !categories.some((item) => item.id === categoryId)
+      ? [{ id: categoryId, name: items.find((item) => item.categoryId === categoryId)?.categoryName ?? "Categoria selecionada" }, ...categories]
+      : categories;
 
   const tabs: { value: Status; label: string }[] = [
     { value: "active", label: "Ativos" },
@@ -64,7 +78,12 @@ export default async function ClientsPage({
           <h1 className="text-2xl font-semibold">Clientes</h1>
           <p className="text-sm text-muted-foreground">Clientes da sua organização.</p>
         </div>
-        <Button render={<Link href={`/app/${slug}/clients/new`} />}>Novo cliente</Button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="outline" render={<Link href={`/app/${slug}/clients/options`} />}>
+            Origens e categorias
+          </Button>
+          <Button render={<Link href={`/app/${slug}/clients/new`} />}>Novo cliente</Button>
+        </div>
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -74,7 +93,7 @@ export default async function ClientsPage({
             return (
               <Link
                 key={tab.value}
-                href={buildHref(slug, { q, tag, status: tab.value })}
+                href={buildHref(slug, { q, tag, sourceId, categoryId, status: tab.value })}
                 aria-current={current ? "page" : undefined}
                 className={
                   current
@@ -110,6 +129,32 @@ export default async function ClientsPage({
               </option>
             ))}
           </select>
+          <select
+            name="sourceId"
+            defaultValue={sourceId}
+            aria-label="Filtrar por origem"
+            className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+          >
+            <option value="">Todas as origens</option>
+            {sourceOptions.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          <select
+            name="categoryId"
+            defaultValue={categoryId}
+            aria-label="Filtrar por categoria"
+            className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+          >
+            <option value="">Todas as categorias</option>
+            {categoryOptions.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
           <Button type="submit" variant="outline">
             Buscar
           </Button>
@@ -124,7 +169,7 @@ export default async function ClientsPage({
       {tag && (
         <p className="text-sm text-muted-foreground">
           Filtrando pela tag <Badge variant="secondary">{tag}</Badge>{" "}
-          <Link href={buildHref(slug, { q, status })} className="underline underline-offset-4">
+          <Link href={buildHref(slug, { q, sourceId, categoryId, status })} className="underline underline-offset-4">
             remover
           </Link>
         </p>
@@ -145,7 +190,7 @@ export default async function ClientsPage({
           )}
         </div>
       ) : (
-        <ClientsTable slug={slug} items={items} filters={{ q, tag, status }} />
+        <ClientsTable slug={slug} items={items} filters={{ q, tag, sourceId, categoryId, status }} />
       )}
 
       {total > 0 && (
@@ -155,14 +200,14 @@ export default async function ClientsPage({
           </span>
           <div className="flex gap-2">
             {page > 1 ? (
-              <Link href={buildHref(slug, { q, tag, status, page: page - 1 })} className="rounded-md border px-3 py-1.5 hover:bg-muted">
+              <Link href={buildHref(slug, { q, tag, sourceId, categoryId, status, page: page - 1 })} className="rounded-md border px-3 py-1.5 hover:bg-muted">
                 Anterior
               </Link>
             ) : (
               <span className="rounded-md border px-3 py-1.5 opacity-50" aria-disabled="true">Anterior</span>
             )}
             {page < pageCount ? (
-              <Link href={buildHref(slug, { q, tag, status, page: page + 1 })} className="rounded-md border px-3 py-1.5 hover:bg-muted">
+              <Link href={buildHref(slug, { q, tag, sourceId, categoryId, status, page: page + 1 })} className="rounded-md border px-3 py-1.5 hover:bg-muted">
                 Próxima
               </Link>
             ) : (

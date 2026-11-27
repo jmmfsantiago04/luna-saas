@@ -1,16 +1,24 @@
 import "server-only";
 
-import { and, arrayContains, asc, count, desc, eq, ilike, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, arrayContains, asc, count, desc, eq, getTableColumns, ilike, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
-import { clients } from "@/db/schema";
+import { clientCategories, clients, clientSources } from "@/db/schema";
 import { requireOrg } from "@/lib/auth/org";
 import { parseClientFields, type ClientFields } from "@/lib/clients/validation";
 
 export const CLIENTS_PAGE_SIZE = 20;
 
 const clientIdSchema = z.uuid("ID de cliente inválido");
+
+const optionalFilterUuid = (message: string) =>
+  z.preprocess((value) => {
+    if (value === undefined || value === null) return undefined;
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    return trimmed.length === 0 ? undefined : trimmed;
+  }, z.union([z.undefined(), z.uuid(message)])).optional();
 
 const listFiltersSchema = z
   .object({
@@ -27,6 +35,8 @@ const listFiltersSchema = z
       .max(40)
       .optional()
       .transform((v) => (v && v.length > 0 ? v : undefined)),
+    sourceId: optionalFilterUuid("ID de origem inválido"),
+    categoryId: optionalFilterUuid("ID de categoria inválido"),
     /** active (default) = archived_at IS NULL; archived = archived_at IS NOT NULL */
     status: z.enum(["active", "archived"]).default("active"),
   })
@@ -35,7 +45,16 @@ const listFiltersSchema = z
 export type ListClientsFiltersInput = z.input<typeof listFiltersSchema>;
 export type ListClientsFilters = z.output<typeof listFiltersSchema>;
 
-export type ClientRow = typeof clients.$inferSelect;
+export type ClientRow = typeof clients.$inferSelect & {
+  sourceName: string | null;
+  categoryName: string | null;
+};
+
+const clientWithNames = {
+  ...getTableColumns(clients),
+  sourceName: clientSources.name,
+  categoryName: clientCategories.name,
+};
 
 export type ClientFieldErrors = Record<string, string[]>;
 
@@ -75,6 +94,50 @@ function searchCondition(q: string | undefined): SQL | undefined {
   );
 }
 
+async function resolveLookupIds(
+  orgId: string,
+  fields: ClientFields,
+  current?: { sourceId: string | null; categoryId: string | null },
+): Promise<{ ok: true } | { ok: false; fieldErrors: ClientFieldErrors }> {
+  const fieldErrors: ClientFieldErrors = {};
+
+  if (fields.sourceId !== null) {
+    const [row] = await db
+      .select({ id: clientSources.id, archivedAt: clientSources.archivedAt })
+      .from(clientSources)
+      .where(and(eq(clientSources.id, fields.sourceId), eq(clientSources.organizationId, orgId)))
+      .limit(1);
+    const keepCurrentArchived = current?.sourceId === fields.sourceId;
+    if (!row || (row.archivedAt !== null && !keepCurrentArchived)) {
+      fieldErrors.sourceId = ["Origem inválida"];
+    }
+  }
+
+  if (fields.categoryId !== null) {
+    const [row] = await db
+      .select({ id: clientCategories.id, archivedAt: clientCategories.archivedAt })
+      .from(clientCategories)
+      .where(and(eq(clientCategories.id, fields.categoryId), eq(clientCategories.organizationId, orgId)))
+      .limit(1);
+    const keepCurrentArchived = current?.categoryId === fields.categoryId;
+    if (!row || (row.archivedAt !== null && !keepCurrentArchived)) {
+      fieldErrors.categoryId = ["Categoria inválida"];
+    }
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return { ok: false, fieldErrors };
+  }
+  return { ok: true };
+}
+
+function clientLookupJoins() {
+  return {
+    source: and(eq(clients.sourceId, clientSources.id), eq(clientSources.organizationId, clients.organizationId)),
+    category: and(eq(clients.categoryId, clientCategories.id), eq(clientCategories.organizationId, clients.organizationId)),
+  };
+}
+
 export async function listClients(slug: string, filters: ListClientsFiltersInput = {}) {
   const { org } = await requireOrg(slug);
   const parsed = listFiltersSchema.safeParse(filters);
@@ -91,7 +154,7 @@ export async function listClients(slug: string, filters: ListClientsFiltersInput
     };
   }
 
-  const { page, q, tag, status } = parsed.data;
+  const { page, q, tag, status, sourceId, categoryId } = parsed.data;
   const archivedClause =
     status === "archived" ? isNotNull(clients.archivedAt) : isNull(clients.archivedAt);
   const where = and(
@@ -99,6 +162,8 @@ export async function listClients(slug: string, filters: ListClientsFiltersInput
     archivedClause,
     searchCondition(q),
     tag ? arrayContains(clients.tags, [tag]) : undefined,
+    sourceId ? eq(clients.sourceId, sourceId) : undefined,
+    categoryId ? eq(clients.categoryId, categoryId) : undefined,
   );
 
   const [{ value: total }] = await db.select({ value: count() }).from(clients).where(where);
@@ -107,9 +172,12 @@ export async function listClients(slug: string, filters: ListClientsFiltersInput
   const safePage = pageCount === 0 ? 1 : Math.min(page, pageCount);
   const offset = (safePage - 1) * CLIENTS_PAGE_SIZE;
 
+  const joins = clientLookupJoins();
   const items = await db
-    .select()
+    .select(clientWithNames)
     .from(clients)
+    .leftJoin(clientSources, joins.source)
+    .leftJoin(clientCategories, joins.category)
     .where(where)
     .orderBy(desc(clients.createdAt), asc(clients.id))
     .limit(CLIENTS_PAGE_SIZE)
@@ -141,10 +209,13 @@ export async function listClientTags(slug: string): Promise<string[]> {
 export async function getClient(slug: string, clientId: string): Promise<ClientRow> {
   const { org } = await requireOrg(slug);
   const id = parseClientId(clientId);
+  const joins = clientLookupJoins();
 
   const [row] = await db
-    .select()
+    .select(clientWithNames)
     .from(clients)
+    .leftJoin(clientSources, joins.source)
+    .leftJoin(clientCategories, joins.category)
     .where(and(eq(clients.id, id), eq(clients.organizationId, org.id)))
     .limit(1);
 
@@ -164,6 +235,11 @@ export async function createClient(slug: string, data: unknown): Promise<ClientM
   }
 
   const fields: ClientFields = parsed.data;
+  const resolved = await resolveLookupIds(org.id, fields);
+  if (!resolved.ok) {
+    return { ok: false, error: "Dados inválidos", fieldErrors: resolved.fieldErrors };
+  }
+
   const now = new Date();
   const [row] = await db
     .insert(clients)
@@ -196,7 +272,20 @@ export async function updateClient(
     };
   }
 
+  const [existing] = await db
+    .select({ sourceId: clients.sourceId, categoryId: clients.categoryId })
+    .from(clients)
+    .where(and(eq(clients.id, id), eq(clients.organizationId, org.id)))
+    .limit(1);
+
+  if (!existing) notFound();
+
   const fields = parsed.data;
+  const resolved = await resolveLookupIds(org.id, fields, existing);
+  if (!resolved.ok) {
+    return { ok: false, error: "Dados inválidos", fieldErrors: resolved.fieldErrors };
+  }
+
   const now = new Date();
   const updated = await db
     .update(clients)

@@ -64,6 +64,13 @@
       "when": 1795630772783,
       "tag": "0008_vengeful_kabuki",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795799648203,
+      "tag": "0009_client_sources_and_categories",
+      "breakpoints": true
     }
   ]
 }

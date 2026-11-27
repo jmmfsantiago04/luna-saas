@@ -122,7 +122,8 @@ export default async function ClientDetailPage({
           )}
         </Item>
         <Item label="Pessoa de referência">{dash(client.contact)}</Item>
-        <Item label="Origem">{dash(client.source)}</Item>
+        <Item label="Origem">{dash(client.sourceName)}</Item>
+        <Item label="Categoria">{dash(client.categoryName)}</Item>
       </Section>
 
       <Section title="Documentos e datas">
