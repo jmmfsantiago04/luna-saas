@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { z } from "zod";
+import { requireOrg } from "@/lib/auth/org";
 import {
   archiveClient,
   createClient,
@@ -9,6 +11,8 @@ import {
   updateClient,
   type ClientFieldErrors,
 } from "@/lib/clients";
+import { parseInteractionFields } from "@/lib/clients/interaction-validation";
+import { createClientInteraction } from "@/lib/clients/interactions";
 
 const BASIC_KEYS = ["name", "type", "email", "phone", "contact", "source", "notes"] as const;
 const EXTRA_KEYS = [
@@ -81,4 +85,63 @@ export async function restoreClientAction(slug: string, clientId: string) {
   await restoreClient(slug, clientId);
   revalidatePath(`/app/${slug}/clients`);
   revalidatePath(`/app/${slug}/clients/${clientId}`);
+}
+export type InteractionFormValues = {
+  type: string;
+  content: string;
+  occurredAt: string;
+};
+
+export type InteractionFormState = {
+  error?: string;
+  fieldErrors?: ClientFieldErrors;
+  values?: InteractionFormValues;
+  ok?: boolean;
+};
+
+function fieldErrorsFromZod(error: z.ZodError): ClientFieldErrors {
+  const flat = error.flatten().fieldErrors as Record<string, string[] | undefined>;
+  const out: ClientFieldErrors = {};
+  for (const [key, messages] of Object.entries(flat)) {
+    if (Array.isArray(messages) && messages.length > 0) out[key] = messages;
+  }
+  return out;
+}
+
+function interactionText(formData: FormData, key: keyof InteractionFormValues) {
+  const value = formData.get(key);
+  return typeof value === "string" ? value : "";
+}
+
+export async function createClientInteractionAction(
+  slug: string,
+  clientId: string,
+  _prev: InteractionFormState,
+  formData: FormData,
+): Promise<InteractionFormState> {
+  const { org, user } = await requireOrg(slug);
+
+  // Só os campos conhecidos: organizationId e createdBy vêm da sessão, nunca do formulário.
+  const values: InteractionFormValues = {
+    type: interactionText(formData, "type"),
+    content: interactionText(formData, "content"),
+    occurredAt: interactionText(formData, "occurredAt"),
+  };
+
+  const parsed = parseInteractionFields(values);
+  if (!parsed.success) {
+    return {
+      error: "Dados inválidos",
+      fieldErrors: fieldErrorsFromZod(parsed.error),
+      values,
+    };
+  }
+
+  const result = await createClientInteraction(org.id, user.id, clientId, parsed.data);
+  if (!result.ok) {
+    return { error: result.error, values };
+  }
+
+  revalidatePath(`/app/${slug}/clients/${clientId}`);
+  return { ok: true };
 }

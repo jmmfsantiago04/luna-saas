@@ -1,5 +1,6 @@
 import { pgTable, pgEnum, text, timestamp, uuid, integer, boolean, primaryKey, uniqueIndex, index, date } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { INTERACTION_TYPES } from "../lib/clients/interaction-validation";
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -109,4 +110,20 @@ export const clients = pgTable("clients", {
   index("clients_org_name_idx").on(t.organizationId, t.name),
   index("clients_org_email_idx").on(t.organizationId, t.email),
   index("clients_org_archived_at_idx").on(t.organizationId, t.archivedAt),
+]);
+
+export const interactionType = pgEnum("interaction_type", INTERACTION_TYPES);
+
+/** Timeline entries for a CRM client: notes, calls, meetings, WhatsApp. Tenant-scoped. */
+export const clientInteractions = pgTable("client_interactions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  type: interactionType("type").notNull(),
+  content: text("content").notNull(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("client_interactions_timeline_idx").on(t.organizationId, t.clientId, t.occurredAt),
 ]);

@@ -1,6 +1,6 @@
 /**
  * Integration: CRM clients data layer against Neon DEV.
- * Real list/get/create/update/archive/restore + requireOrg; auth mocked.
+ * Real list/get/create/update/archive/restore + interactions + requireOrg; auth mocked.
  */
 import { after, before, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ function assertDevOnly() {
   const url = process.env.DATABASE_URL ?? "";
   const host = url.split("@")[1]?.split("/")[0] ?? "";
   assert.ok(
-    host.startsWith("ep-dawn-mode-b6qupa3e"),
+    host.startsWith("ep-fancy-snow-b6qtmlsp"),
     "DATABASE_URL host must be the neon dev endpoint",
   );
 }
@@ -54,6 +54,11 @@ mock.module("@/auth", {
     handlers: {},
   },
 });
+mock.module("next/cache", {
+  exports: {
+    revalidatePath: () => undefined,
+  },
+});
 
 function isNotFound(err: unknown) {
   return (
@@ -68,6 +73,17 @@ function asSession(user: { id: string; email: string; name?: string | null }): S
     user: { id: user.id, email: user.email, name: user.name ?? null },
     sessionVersion: 0,
   };
+}
+
+function interactionFormData(overrides: Record<string, string> = {}) {
+  const formData = new FormData();
+  formData.set("type", "note");
+  formData.set("content", "Nota de teste");
+  formData.set("occurredAt", "2026-11-25T15:30");
+  for (const [key, value] of Object.entries(overrides)) {
+    formData.set(key, value);
+  }
+  return formData;
 }
 
 describe("clients data layer (integration, neon dev)", { concurrency: false }, async () => {
@@ -100,8 +116,12 @@ describe("clients data layer (integration, neon dev)", { concurrency: false }, a
     listClientTags,
     CLIENTS_PAGE_SIZE,
   } = await import("@/lib/clients");
+  const { listClientInteractions, createClientInteraction } = await import(
+    "@/lib/clients/interactions"
+  );
+  const { createClientInteractionAction } = await import("@/app/app/[org]/clients/actions");
 
-  const { users, organizations, organizationMembers, clients } = schema;
+  const { users, organizations, organizationMembers, clients, clientInteractions } = schema;
 
   async function cleanupFixtures() {
     const orgRows = await db
@@ -110,6 +130,7 @@ describe("clients data layer (integration, neon dev)", { concurrency: false }, a
       .where(or(eq(organizations.slug, slugA), eq(organizations.slug, slugB)));
     const orgIds = orgRows.map((r) => r.id);
     if (orgIds.length > 0) {
+      await db.delete(clientInteractions).where(inArray(clientInteractions.organizationId, orgIds));
       await db.delete(clients).where(inArray(clients.organizationId, orgIds));
       await db.delete(organizationMembers).where(inArray(organizationMembers.organizationId, orgIds));
       await db.delete(organizations).where(inArray(organizations.id, orgIds));
@@ -358,5 +379,176 @@ describe("clients data layer (integration, neon dev)", { concurrency: false }, a
     assert.equal((await listClientTags(slugA)).includes("segredo-b"), false);
     const aSeg = await listClients(slugA, { tag: "segredo-b" });
     if (aSeg.ok) assert.equal(aSeg.items.length, 0);
+  });
+
+  it("client interactions stay in-org, stamp session org/user, and refuse archived clients", async () => {
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA, name: "CRM Owner A" });
+
+    const fields = {
+      type: "note" as const,
+      content: "Ligação de follow-up",
+      occurredAt: new Date("2026-11-25T18:30:00.000Z"),
+    };
+
+    const created = await createClientInteraction(ids.orgA, ids.ownerA, ids.clientA, fields);
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+
+    const [row] = await db
+      .select()
+      .from(clientInteractions)
+      .where(eq(clientInteractions.id, created.id))
+      .limit(1);
+    assert.ok(row);
+    assert.equal(row.organizationId, ids.orgA);
+    assert.equal(row.createdBy, ids.ownerA);
+    assert.equal(row.clientId, ids.clientA);
+    assert.equal(row.content, fields.content);
+    assert.equal(row.type, "note");
+
+    const listed = await listClientInteractions(ids.orgA, ids.clientA);
+    const item = listed.find((entry) => entry.id === created.id);
+    assert.ok(item);
+    assert.equal(item.authorName, "CRM Owner A");
+    assert.equal(item.occurredAt.toISOString(), "2026-11-25T18:30:00.000Z");
+
+    sessionBox.current = asSession({ id: ids.ownerB, email: emailB, name: "CRM Owner B" });
+    await assert.rejects(async () => listClientInteractions(ids.orgB, ids.clientA), isNotFound);
+    await assert.rejects(
+      async () => createClientInteraction(ids.orgB, ids.ownerB, ids.clientA, fields),
+      isNotFound,
+    );
+    await assert.rejects(async () => listClientInteractions(ids.orgA, ids.clientB), isNotFound);
+    await assert.rejects(async () => listClientInteractions(ids.orgA, "not-a-uuid"), isNotFound);
+
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA, name: "CRM Owner A" });
+    await archiveClient(slugA, ids.clientA);
+    const refused = await createClientInteraction(ids.orgA, ids.ownerA, ids.clientA, {
+      ...fields,
+      content: "Depois de arquivar",
+    });
+    assert.equal(refused.ok, false);
+    if (!refused.ok) {
+      assert.equal(refused.error, "Não é possível registrar interação em cliente arquivado");
+    }
+
+    const afterArchive = await listClientInteractions(ids.orgA, ids.clientA);
+    assert.ok(afterArchive.some((entry) => entry.id === created.id));
+  });
+
+  it("lists interactions by occurredAt desc, then createdAt desc", async () => {
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA, name: "CRM Owner A" });
+    const created = await createClient(slugA, { name: "Cliente da linha do tempo", type: "person" });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+
+    const add = (type: "note" | "call" | "meeting" | "whatsapp", content: string, iso: string) =>
+      createClientInteraction(ids.orgA, ids.ownerA, created.id, {
+        type,
+        content,
+        occurredAt: new Date(iso),
+      });
+
+    const results = [
+      await add("note", "mais antiga", "2026-01-01T12:00:00.000Z"),
+      await add("call", "empate-primeiro", "2026-03-01T12:00:00.000Z"),
+      await add("meeting", "empate-depois", "2026-03-01T12:00:00.000Z"),
+      await add("whatsapp", "mais recente", "2026-06-01T12:00:00.000Z"),
+    ];
+    assert.equal(results.every((r) => r.ok), true);
+
+    const listed = await listClientInteractions(ids.orgA, created.id);
+    assert.deepEqual(
+      listed.map((item) => item.content),
+      ["mais recente", "empate-depois", "empate-primeiro", "mais antiga"],
+    );
+  });
+
+  it("shows a null authorName after the author user is deleted", async () => {
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA, name: "CRM Owner A" });
+    const created = await createClient(slugA, { name: "Cliente do autor removido", type: "person" });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+
+    const ghostEmail = `${prefix}-ghost@luna-crm.test`;
+    const [ghost] = await db
+      .insert(users)
+      .values({ email: ghostEmail, name: "Autor Temporário", sessionVersion: 0 })
+      .returning({ id: users.id });
+    assert.ok(ghost);
+    await db.insert(organizationMembers).values({
+      organizationId: ids.orgA,
+      userId: ghost.id,
+      role: "admin",
+    });
+
+    const createdIx = await createClientInteraction(ids.orgA, ghost.id, created.id, {
+      type: "note",
+      content: "escrito por quem vai sair",
+      occurredAt: new Date("2026-04-01T12:00:00.000Z"),
+    });
+    assert.equal(createdIx.ok, true);
+
+    await db.delete(users).where(eq(users.id, ghost.id));
+
+    const listed = await listClientInteractions(ids.orgA, created.id);
+    const item = listed.find((entry) => entry.content === "escrito por quem vai sair");
+    assert.ok(item);
+    assert.equal(item.createdBy, null);
+    assert.equal(item.authorName, null);
+  });
+
+  it("createClientInteractionAction validates FormData, ignores extra org id, and enforces requireOrg", async () => {
+    sessionBox.current = asSession({ id: ids.ownerA, email: emailA, name: "CRM Owner A" });
+    const created = await createClient(slugA, { name: "Cliente da action", type: "person" });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+
+    const countRows = async () => {
+      const rows = await db
+        .select({ id: clientInteractions.id })
+        .from(clientInteractions)
+        .where(eq(clientInteractions.clientId, created.id));
+      return rows.length;
+    };
+
+    assert.equal(await countRows(), 0);
+
+    const invalid = await createClientInteractionAction(
+      slugA,
+      created.id,
+      {},
+      interactionFormData({ content: "   " }),
+    );
+    assert.equal(invalid.ok, undefined);
+    assert.equal(invalid.error, "Dados inválidos");
+    assert.ok(invalid.fieldErrors?.content);
+    assert.equal(await countRows(), 0);
+
+    const saved = await createClientInteractionAction(
+      slugA,
+      created.id,
+      {},
+      interactionFormData({ organizationId: ids.orgB }),
+    );
+    assert.equal(saved.ok, true);
+    assert.equal(await countRows(), 1);
+
+    const [row] = await db
+      .select()
+      .from(clientInteractions)
+      .where(eq(clientInteractions.clientId, created.id))
+      .limit(1);
+    assert.ok(row);
+    assert.equal(row.organizationId, ids.orgA);
+    assert.equal(row.createdBy, ids.ownerA);
+    assert.equal(row.content, "Nota de teste");
+
+    sessionBox.current = asSession({ id: ids.ownerB, email: emailB, name: "CRM Owner B" });
+    await assert.rejects(
+      async () => createClientInteractionAction(slugA, created.id, {}, interactionFormData()),
+      isNotFound,
+    );
+    assert.equal(await countRows(), 1);
   });
 });

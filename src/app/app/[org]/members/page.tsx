@@ -3,11 +3,10 @@ import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { organizationInvites, organizationMembers, users } from "@/db/schema";
 import { requireOrg } from "@/lib/auth/org";
+import { formatBahiaDate } from "@/lib/dates";
 import { InviteForm } from "./invite-form";
 
 export const instant = false;
-
-const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "America/Bahia" });
 
 export default async function MembersPage({ params }: { params: Promise<{ org: string }> }) {
   await connection();
@@ -70,7 +69,7 @@ export default async function MembersPage({ params }: { params: Promise<{ org: s
                   </td>
                   <td className="px-4 py-2">{m.email}</td>
                   <td className="px-4 py-2">{m.role}</td>
-                  <td className="px-4 py-2">{fmt.format(m.joinedAt)}</td>
+                  <td className="px-4 py-2">{formatBahiaDate(m.joinedAt)}</td>
                 </tr>
               ))}
             </tbody>
@@ -95,7 +94,7 @@ export default async function MembersPage({ params }: { params: Promise<{ org: s
                   <li key={i.id} className="flex items-center justify-between px-4 py-2">
                     <span>{i.email}</span>
                     <span className="text-muted-foreground">
-                      {i.role} · vence em {fmt.format(i.expiresAt)}
+                      {i.role} · vence em {formatBahiaDate(i.expiresAt)}
                     </span>
                   </li>
                 ))}

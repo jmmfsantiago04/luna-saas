@@ -4,13 +4,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getClient } from "@/lib/clients";
 import { WhatsAppButton } from "@/components/whatsapp-button";
+import { requireOrg } from "@/lib/auth/org";
+import { listClientInteractions } from "@/lib/clients/interactions";
+import { formatBahiaDateTime } from "@/lib/dates";
 import { ArchiveButton } from "./archive-button";
+import { InteractionDialog } from "./interaction-dialog";
+import { InteractionTimeline } from "./interaction-timeline";
 
 export const instant = false;
 
 const TYPE_LABEL = { person: "Pessoa", company: "Empresa" } as const;
-const dateTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Bahia" });
-
 function dash(value: string | null) {
   return value && value.trim() ? value : "—";
 }
@@ -55,8 +58,10 @@ export default async function ClientDetailPage({
 }) {
   await connection();
   const { org: slug, clientId } = await params;
+  const { org } = await requireOrg(slug);
   // getClient confere id do cliente + org da sessão; outra org => 404.
   const client = await getClient(slug, clientId);
+  const interactions = await listClientInteractions(org.id, client.id);
   const archived = client.archivedAt !== null;
   const address = [client.addressStreet, client.addressCity, client.addressState, client.addressZip]
     .filter(Boolean)
@@ -158,9 +163,23 @@ export default async function ClientDetailPage({
         </Item>
       </Section>
 
+      <section className="space-y-4 rounded-lg border p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold uppercase text-muted-foreground">Histórico</h2>
+          {archived ? (
+            <p className="text-sm text-muted-foreground">
+              Não é possível registrar interações em um cliente arquivado.
+            </p>
+          ) : (
+            <InteractionDialog slug={slug} clientId={client.id} />
+          )}
+        </div>
+        <InteractionTimeline items={interactions} />
+      </section>
+
       <p className="text-xs text-muted-foreground">
-        Criado em {dateTime.format(client.createdAt)} · Atualizado em {dateTime.format(client.updatedAt)}
-        {client.archivedAt && ` · Arquivado em ${dateTime.format(client.archivedAt)}`} (horário de Brasília/Bahia)
+        Criado em {formatBahiaDateTime(client.createdAt)} · Atualizado em {formatBahiaDateTime(client.updatedAt)}
+        {client.archivedAt && ` · Arquivado em ${formatBahiaDateTime(client.archivedAt)}`} (horário de Brasília/Bahia)
       </p>
     </div>
   );
