@@ -6,6 +6,7 @@ import { formatBahiaDateTime } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
 import { getQuote } from "@/lib/quotes";
 import { ContractActions } from "../contract-actions";
+import { ContractPdfButton } from "../contract-pdf-button";
 import { CONTRACT_STATUS_LABELS, contractStatusVariant, formatDateOnly } from "../format";
 
 export const instant = false;
@@ -178,7 +179,9 @@ export default async function ContractDetailPage({
         status={contract.status}
         archived={archived}
         label={`Nº ${contract.number}`}
-      />
+      >
+        <ContractPdfButton slug={slug} contractId={contract.id} />
+      </ContractActions>
 
       <Section title="Dados">
         <dl className="grid gap-3 text-sm sm:grid-cols-2">

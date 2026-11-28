@@ -18,6 +18,7 @@ import {
 } from "../format";
 import { GenerateContractButton } from "../generate-contract-button";
 import { QuoteActions } from "../quote-actions";
+import { QuotePdfButton } from "../quote-pdf-button";
 
 export const instant = false;
 
@@ -227,7 +228,9 @@ export default async function QuoteDetailPage({
         status={quote.status}
         archived={archived}
         label={`Nº ${quote.number}`}
-      />
+      >
+        <QuotePdfButton slug={slug} quoteId={quote.id} />
+      </QuoteActions>
 
       <Section title="Dados">
         <dl className="grid gap-3 text-sm sm:grid-cols-2">

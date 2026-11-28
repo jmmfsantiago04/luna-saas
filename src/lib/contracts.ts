@@ -299,6 +299,20 @@ export async function getContract(slug: string, contractId: string): Promise<Con
   return { contract, clauses };
 }
 
+/** Org-scoped number of the quote this contract was generated from. Missing/foreign quote => null (does not notFound). */
+export async function getSourceQuoteNumber(slug: string, quoteId: string): Promise<number | null> {
+  const { org } = await requireOrg(slug);
+  const parsed = quoteIdSchema.safeParse(quoteId);
+  if (!parsed.success) return null;
+
+  const [row] = await db
+    .select({ number: quotes.number })
+    .from(quotes)
+    .where(and(eq(quotes.id, parsed.data), eq(quotes.organizationId, org.id)))
+    .limit(1);
+  return row?.number ?? null;
+}
+
 /** Contrato não cancelado de um orçamento (arquivado conta, pois ainda ocupa o orçamento). */
 export async function getContractForQuote(
   slug: string,

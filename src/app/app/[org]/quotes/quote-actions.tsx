@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,6 +32,7 @@ export function QuoteActions({
   status,
   archived,
   label,
+  children,
 }: {
   slug: string;
   quoteId: string;
@@ -39,6 +40,8 @@ export function QuoteActions({
   archived: boolean;
   /** Ex.: "Nº 3" — usado no texto do diálogo de arquivar. */
   label: string;
+  /** Always-visible actions (e.g. Baixar PDF), shown for every status. */
+  children?: ReactNode;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +64,7 @@ export function QuoteActions({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
+        {children}
         {archived ? (
           <Button
             size="sm"

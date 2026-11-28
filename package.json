@@ -12,7 +12,7 @@
     "db:studio": "drizzle-kit studio",
     "db:seed-luna": "npx tsx src/lib/services/seed-luna.ts",
     "test:org-isolation": "node --experimental-test-module-mocks --import tsx --test --test-concurrency=1 src/lib/auth/org.isolation.test.ts",
-    "test:unit": "npx tsx --test src/lib/auth/session-version.test.ts src/lib/dates.test.ts src/lib/money.test.ts src/lib/quotes/totals.test.ts src/lib/contracts/placeholders.test.ts",
+    "test:unit": "npx tsx --test src/lib/auth/session-version.test.ts src/lib/dates.test.ts src/lib/money.test.ts src/lib/quotes/totals.test.ts src/lib/contracts/placeholders.test.ts src/lib/pdf/filename.test.ts src/lib/pdf/view-models.test.ts",
     "test:clients-validation": "npx tsx --test src/lib/clients/validation.test.ts src/lib/clients/lookup-validation.test.ts src/lib/clients/interaction-validation.test.ts src/lib/clients/filters.test.ts src/lib/phone.test.ts",
     "test:services-validation": "npx tsx --test src/lib/services/validation.test.ts src/lib/services/settings-validation.test.ts",
     "test:quotes-validation": "npx tsx --test src/lib/quotes/validation.test.ts",
@@ -20,6 +20,7 @@
     "test:services": "node --experimental-test-module-mocks --import tsx --test --test-concurrency=1 src/lib/services.isolation.test.ts",
     "test:quotes": "node --experimental-test-module-mocks --import tsx --test --test-concurrency=1 src/lib/quotes.isolation.test.ts",
     "test:contracts": "node --experimental-test-module-mocks --import tsx --test --test-concurrency=1 src/lib/contracts.isolation.test.ts",
+    "test:pdf": "node --experimental-test-module-mocks --import tsx --test --test-concurrency=1 src/lib/pdf/pdf.isolation.test.ts",
     "test:clients": "node --experimental-test-module-mocks --import tsx --test --test-concurrency=1 src/lib/clients.isolation.test.ts"
   },
   "dependencies": {
@@ -27,6 +28,7 @@
     "@base-ui/react": "^1.9.0",
     "@neon/config": "^1.10.1",
     "@neon/env": "^1.6.9",
+    "@react-pdf/renderer": "^4.9.2",
     "@vercel/functions": "^3.10.6",
     "bcryptjs": "^3.0.3",
     "class-variance-authority": "^0.7.1",

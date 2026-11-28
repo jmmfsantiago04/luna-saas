@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -71,6 +71,7 @@ export function ContractActions({
   status,
   archived,
   label,
+  children,
 }: {
   slug: string;
   contractId: string;
@@ -78,6 +79,8 @@ export function ContractActions({
   archived: boolean;
   /** Ex.: "Nº 3" — usado no texto dos diálogos. */
   label: string;
+  /** Always-visible actions (e.g. Baixar PDF), shown for every status. */
+  children?: ReactNode;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +105,7 @@ export function ContractActions({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
+        {children}
         {archived ? (
           <Button
             size="sm"
