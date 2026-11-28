@@ -21,6 +21,7 @@ export default async function OrgLayout({ children, params }: { children: React.
           <Link href={`/app/${org.slug}/clients`} className="ml-4 text-sm text-muted-foreground hover:text-foreground">Clientes</Link>
           <Link href={`/app/${org.slug}/services`} className="ml-2 text-sm text-muted-foreground hover:text-foreground">Serviços</Link>
           <Link href={`/app/${org.slug}/quotes`} className="ml-2 text-sm text-muted-foreground hover:text-foreground">Orçamentos</Link>
+          <Link href={`/app/${org.slug}/contracts`} className="ml-2 text-sm text-muted-foreground hover:text-foreground">Contratos</Link>
           <Link href={`/app/${org.slug}/members`} className="ml-2 text-sm text-muted-foreground hover:text-foreground">Membros</Link></div>
         <form action={async () => { "use server"; await signOut({ redirectTo: "/login" }); }}>
           <span className="mr-3 text-sm text-muted-foreground">{user.email}</span>

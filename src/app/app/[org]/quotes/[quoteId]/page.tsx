@@ -3,15 +3,20 @@ import { connection } from "next/server";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getClient } from "@/lib/clients";
+import { getContractForQuote } from "@/lib/contracts";
 import { formatBahiaDateTime } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
 import { getQuote, type QuoteItemRow, type QuoteRow } from "@/lib/quotes";
 import {
-  PENDING_CONTRACT_LABEL,
+  CONTRACT_STATUS_LABELS,
+  contractStatusVariant,
+} from "../../contracts/format";
+import {
   QUOTE_STATUS_LABELS,
   formatDateOnly,
   quoteStatusVariant,
 } from "../format";
+import { GenerateContractButton } from "../generate-contract-button";
 import { QuoteActions } from "../quote-actions";
 
 export const instant = false;
@@ -162,7 +167,10 @@ export default async function QuoteDetailPage({
   await connection();
   const { org: slug, quoteId } = await params;
   const { quote, items } = await getQuote(slug, quoteId);
-  const client = await getClient(slug, quote.clientId);
+  const [client, openContract] = await Promise.all([
+    getClient(slug, quote.clientId),
+    quote.status === "accepted" ? getContractForQuote(slug, quote.id) : Promise.resolve(null),
+  ]);
   const archived = quote.archivedAt !== null;
   const listHref = archived ? `/app/${slug}/quotes?status=archived` : `/app/${slug}/quotes`;
 
@@ -191,11 +199,26 @@ export default async function QuoteDetailPage({
       </div>
 
       {quote.status === "accepted" && (
-        <p className="rounded-md border border-dashed p-3 text-sm">
-          <span className="font-medium">{PENDING_CONTRACT_LABEL}</span>
-          {" — "}
-          nesta versão o contrato e o financeiro ainda não são criados automaticamente.
-        </p>
+        <div className="rounded-md border border-dashed p-3 text-sm">
+          {openContract ? (
+            <p className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/app/${slug}/contracts/${openContract.id}`}
+                className="font-medium underline underline-offset-4"
+              >
+                Contrato nº {openContract.number}
+              </Link>
+              <Badge variant={contractStatusVariant(openContract.status)}>
+                {CONTRACT_STATUS_LABELS[openContract.status]}
+              </Badge>
+            </p>
+          ) : (
+            <div className="space-y-2">
+              <p>Este orçamento aceito ainda não tem contrato.</p>
+              <GenerateContractButton slug={slug} quoteId={quote.id} />
+            </div>
+          )}
+        </div>
       )}
 
       <QuoteActions

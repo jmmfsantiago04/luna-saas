@@ -163,6 +163,7 @@ describe("quotes data layer (integration, neon dev)", { concurrency: false }, as
     rejectQuote,
     expireQuote,
   } = await import("@/lib/quotes");
+  const { getContractForQuote } = await import("@/lib/contracts");
   const { createQuoteAction } = await import("@/app/app/[org]/quotes/actions");
 
   const {
@@ -174,6 +175,10 @@ describe("quotes data layer (integration, neon dev)", { concurrency: false }, as
     quotes,
     quoteItems,
     organizationCommercialSettings,
+    contracts,
+    contractClauses,
+    contractTemplates,
+    contractTemplateClauses,
   } = schema;
 
   async function cleanupFixtures() {
@@ -188,6 +193,10 @@ describe("quotes data layer (integration, neon dev)", { concurrency: false }, as
       "cleanup must not select luna-teste",
     );
     if (orgIds.length > 0) {
+      await db.delete(contractClauses).where(inArray(contractClauses.organizationId, orgIds));
+      await db.delete(contracts).where(inArray(contracts.organizationId, orgIds));
+      await db.delete(contractTemplateClauses).where(inArray(contractTemplateClauses.organizationId, orgIds));
+      await db.delete(contractTemplates).where(inArray(contractTemplates.organizationId, orgIds));
       await db.delete(quoteItems).where(inArray(quoteItems.organizationId, orgIds));
       await db.delete(quotes).where(inArray(quotes.organizationId, orgIds));
       await db
@@ -448,7 +457,7 @@ describe("quotes data layer (integration, neon dev)", { concurrency: false }, as
     assert.equal(listB.some((q) => q.id === ids.quoteAction), false);
   });
 
-  it("only a draft can be edited; accept does not create a contract or finance", async () => {
+  it("only a draft can be edited; accept creates a contract and no finance", async () => {
     sessionBox.current = asSession({ id: ids.ownerA, email: emailA });
 
     const updated = await updateQuote(
@@ -484,18 +493,19 @@ describe("quotes data layer (integration, neon dev)", { concurrency: false }, as
     const acceptedRow = await getQuote(slugA, ids.quoteSent);
     assert.equal(acceptedRow.quote.status, "accepted");
     assert.ok(acceptedRow.quote.acceptedAt);
-    // MVP: accept must not create contract/finance rows (tables are not in this module yet;
-    // the quote itself is the only new persisted record).
-    const quoteCount = await db
-      .select({ id: quotes.id })
-      .from(quotes)
-      .where(eq(quotes.organizationId, ids.orgA));
-    assert.ok(quoteCount.some((q) => q.id === ids.quoteSent));
+
+    const contract = await getContractForQuote(slugA, ids.quoteSent);
+    assert.ok(contract, "accept must create a non-cancelled contract in the same transaction");
+    assert.equal(contract.quoteId, ids.quoteSent);
+    assert.equal(contract.organizationId, ids.orgA);
+    assert.equal(contract.clientId, ids.clientA1);
+    assert.equal(contract.status, "draft");
+
     const tables = Object.keys(schema);
     assert.equal(
-      tables.some((name) => /contract|receivable|invoice|finance/i.test(name)),
+      tables.some((name) => /receivable|invoice|finance/i.test(name)),
       false,
-      "accept must not depend on a contract/finance table in this MVP",
+      "accept must not depend on a finance table",
     );
   });
 

@@ -34,4 +34,3 @@ export function formatDateOnly(value: string | null): string {
   return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
-export const PENDING_CONTRACT_LABEL = "Contrato pendente";

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { clients, quoteItems, quotes, services } from "@/db/schema";
 import { requireOrg } from "@/lib/auth/org";
+import { createContractFromQuote } from "@/lib/contracts";
 import {
   calculateQuoteItemLineTotal,
   calculateQuoteTotals,
@@ -426,27 +427,54 @@ export async function sendQuote(slug: string, quoteId: string): Promise<QuoteMut
   return { ok: true, id: updated[0]!.id };
 }
 
+class AcceptContractError extends Error {
+  readonly result: Extract<QuoteMutationResult, { ok: false }>;
+  constructor(result: Extract<QuoteMutationResult, { ok: false }>) {
+    super(result.error);
+    this.name = "AcceptContractError";
+    this.result = result;
+  }
+}
+
 export async function acceptQuote(slug: string, quoteId: string): Promise<QuoteMutationResult> {
   const { org, id, existing } = await loadQuoteForStatus(slug, quoteId);
   if (existing.archivedAt) return { ok: false, error: ARCHIVED_STATUS };
   if (existing.status !== "sent") return { ok: false, error: ACCEPT_ONLY_SENT };
 
   const now = new Date();
-  const updated = await db
-    .update(quotes)
-    .set({ status: "accepted", acceptedAt: now, updatedAt: now })
-    .where(
-      and(
-        eq(quotes.id, id),
-        eq(quotes.organizationId, org.id),
-        eq(quotes.status, "sent"),
-        isNull(quotes.archivedAt),
-      ),
-    )
-    .returning({ id: quotes.id });
+  try {
+    const updated = await db.transaction(async (tx) => {
+      const rows = await tx
+        .update(quotes)
+        .set({ status: "accepted", acceptedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(quotes.id, id),
+            eq(quotes.organizationId, org.id),
+            eq(quotes.status, "sent"),
+            isNull(quotes.archivedAt),
+          ),
+        )
+        .returning({ id: quotes.id });
 
-  if (updated.length === 0) notFound();
-  return { ok: true, id: updated[0]!.id };
+      if (rows.length === 0) notFound();
+
+      // Se o contrato falhar, a transação desfaz o aceite. Sem registros financeiros.
+      const contractResult = await createContractFromQuote(slug, id, tx);
+      if (!contractResult.ok) {
+        throw new AcceptContractError({
+          ok: false,
+          error: contractResult.error,
+          fieldErrors: contractResult.fieldErrors,
+        });
+      }
+      return rows[0]!;
+    });
+    return { ok: true, id: updated.id };
+  } catch (err) {
+    if (err instanceof AcceptContractError) return err.result;
+    throw err;
+  }
 }
 
 export async function rejectQuote(slug: string, quoteId: string): Promise<QuoteMutationResult> {

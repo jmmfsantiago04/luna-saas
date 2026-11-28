@@ -251,3 +251,89 @@ export const quoteItems = pgTable("quote_items", {
   index("quote_items_quote_idx").on(t.quoteId),
   index("quote_items_org_idx").on(t.organizationId),
 ]);
+
+export const contractStatus = pgEnum("contract_status", ["draft", "sent", "signed", "cancelled"]);
+
+/** Reusable contract templates, tenant-scoped. One may be marked default for generation. */
+export const contractTemplates = pgTable("contract_templates", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  isDefault: boolean("is_default").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  archivedAt: timestamp("archived_at"),
+}, (t) => [
+  index("contract_templates_org_idx").on(t.organizationId),
+  index("contract_templates_org_archived_idx").on(t.organizationId, t.archivedAt),
+  uniqueIndex("contract_templates_org_lower_name_idx").on(t.organizationId, sql`lower(${t.name})`),
+]);
+
+/** Clauses of a reusable template (title + body with placeholders). */
+export const contractTemplateClauses = pgTable("contract_template_clauses", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  templateId: uuid("template_id").notNull().references(() => contractTemplates.id, { onDelete: "cascade" }),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  sortOrder: integer("sort_order").notNull().default(0),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+}, (t) => [
+  index("contract_template_clauses_template_idx").on(t.templateId),
+  index("contract_template_clauses_org_idx").on(t.organizationId),
+]);
+
+/** Contracts generated from an accepted quote, with snapshotted commercial data. */
+export const contracts = pgTable("contracts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "restrict" }),
+  quoteId: uuid("quote_id").notNull().references(() => quotes.id, { onDelete: "restrict" }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  signedBy: uuid("signed_by").references(() => users.id, { onDelete: "set null" }),
+  status: contractStatus("status").notNull().default("draft"),
+  number: integer("number").notNull(),
+  title: text("title"),
+  notes: text("notes"),
+  eventDate: date("event_date", { mode: "string" }),
+  validUntil: date("valid_until", { mode: "string" }),
+  reservationPercent: integer("reservation_percent"),
+  cashDiscountPercent: integer("cash_discount_percent"),
+  applyCashDiscount: boolean("apply_cash_discount").notNull().default(false),
+  travelCents: integer("travel_cents").notNull().default(0),
+  commercialNotes: text("commercial_notes"),
+  storiesDeliveryDays: integer("stories_delivery_days"),
+  galleryDeliveryDays: integer("gallery_delivery_days"),
+  alignmentDaysBefore: integer("alignment_days_before"),
+  orgNameSnapshot: text("org_name_snapshot").notNull(),
+  clientNameSnapshot: text("client_name_snapshot").notNull(),
+  subtotalCents: integer("subtotal_cents").notNull(),
+  discountCents: integer("discount_cents").notNull(),
+  totalCents: integer("total_cents").notNull(),
+  reservationCents: integer("reservation_cents"),
+  sentAt: timestamp("sent_at"),
+  signedAt: timestamp("signed_at"),
+  cancelledAt: timestamp("cancelled_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  archivedAt: timestamp("archived_at"),
+}, (t) => [
+  index("contracts_org_idx").on(t.organizationId),
+  index("contracts_org_status_idx").on(t.organizationId, t.status),
+  index("contracts_org_client_idx").on(t.organizationId, t.clientId),
+  index("contracts_org_archived_idx").on(t.organizationId, t.archivedAt),
+  uniqueIndex("contracts_org_number_idx").on(t.organizationId, t.number),
+  uniqueIndex("contracts_open_quote_idx").on(t.quoteId).where(sql`${t.status} <> 'cancelled'`),
+]);
+
+/** Clauses of a specific contract (filled placeholders; editable while draft). */
+export const contractClauses = pgTable("contract_clauses", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  contractId: uuid("contract_id").notNull().references(() => contracts.id, { onDelete: "cascade" }),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  sortOrder: integer("sort_order").notNull().default(0),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+}, (t) => [
+  index("contract_clauses_contract_idx").on(t.contractId),
+  index("contract_clauses_org_idx").on(t.organizationId),
+]);

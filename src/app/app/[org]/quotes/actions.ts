@@ -172,6 +172,7 @@ export async function acceptQuoteAction(
   const result = await acceptQuote(slug, quoteId);
   if (!result.ok) return { error: result.error };
   await revalidateSavedQuote(slug, quoteId);
+  revalidatePath(`/app/${slug}/contracts`);
   return {};
 }
 

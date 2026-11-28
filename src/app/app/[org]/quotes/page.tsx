@@ -4,14 +4,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { getOpenContractsByQuoteIds } from "@/lib/contracts";
 import { formatBRL } from "@/lib/money";
 import { listQuoteClientNames, listQuotes, type QuoteRow } from "@/lib/quotes";
 import {
-  PENDING_CONTRACT_LABEL,
   QUOTE_STATUS_LABELS,
   formatDateOnly,
   quoteStatusVariant,
 } from "./format";
+import { QuoteContractRef } from "./quote-contract-ref";
 import { QuoteActions } from "./quote-actions";
 
 export const instant = false;
@@ -32,11 +33,19 @@ function detailHref(slug: string, id: string) {
   return `/app/${slug}/quotes/${id}`;
 }
 
-function StatusBadges({ quote }: { quote: QuoteRow }) {
+function StatusBadges({
+  slug,
+  quote,
+  contract,
+}: {
+  slug: string;
+  quote: QuoteRow;
+  contract?: { id: string; number: number } | null;
+}) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <Badge variant={quoteStatusVariant(quote.status)}>{QUOTE_STATUS_LABELS[quote.status]}</Badge>
-      {quote.status === "accepted" && <Badge variant="outline">{PENDING_CONTRACT_LABEL}</Badge>}
+      <QuoteContractRef slug={slug} status={quote.status} contract={contract} />
     </div>
   );
 }
@@ -63,6 +72,10 @@ export default async function QuotesPage({
     listQuotes(slug, { status }),
     listQuoteClientNames(slug),
   ]);
+  const openContracts = await getOpenContractsByQuoteIds(
+    slug,
+    items.map((quote) => quote.id),
+  );
 
   const tabs: { value: Status; label: string }[] = [
     { value: "active", label: "Ativos" },
@@ -74,8 +87,6 @@ export default async function QuotesPage({
     emptyMessage =
       status === "archived" ? "Nenhum orçamento arquivado." : "Nenhum orçamento criado ainda.";
   }
-
-  const hasAccepted = items.some((quote) => quote.status === "accepted");
 
   return (
     <div className="space-y-6">
@@ -109,13 +120,6 @@ export default async function QuotesPage({
         })}
       </nav>
 
-      {hasAccepted && (
-        <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-          Orçamentos aceitos ficam com o contrato pendente: nesta versão o contrato e o financeiro ainda não são
-          criados automaticamente.
-        </p>
-      )}
-
       {emptyMessage ? (
         <div className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
           <p>{emptyMessage}</p>
@@ -142,7 +146,7 @@ export default async function QuotesPage({
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <StatusBadges quote={quote} />
+                  <StatusBadges slug={slug} quote={quote} contract={openContracts[quote.id]} />
                   <QuoteActions
                     slug={slug}
                     quoteId={quote.id}
@@ -179,7 +183,7 @@ export default async function QuotesPage({
                     </TableCell>
                     <TableCell>{clientNames[quote.clientId] ?? "Cliente removido"}</TableCell>
                     <TableCell>
-                      <StatusBadges quote={quote} />
+                      <StatusBadges slug={slug} quote={quote} contract={openContracts[quote.id]} />
                     </TableCell>
                     <TableCell>{formatDateOnly(quote.eventDate)}</TableCell>
                     <TableCell>{formatBRL(quote.totalCents)}</TableCell>

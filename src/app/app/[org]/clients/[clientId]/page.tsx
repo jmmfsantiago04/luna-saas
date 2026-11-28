@@ -3,13 +3,18 @@ import { connection } from "next/server";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getClient } from "@/lib/clients";
+import { getOpenContractsByQuoteIds, listContractsForClient } from "@/lib/contracts";
 import { formatBRL } from "@/lib/money";
 import { listQuotesForClient } from "@/lib/quotes";
 import {
-  PENDING_CONTRACT_LABEL,
+  CONTRACT_STATUS_LABELS,
+  contractStatusVariant,
+} from "../../contracts/format";
+import {
   QUOTE_STATUS_LABELS,
   quoteStatusVariant,
 } from "../../quotes/format";
+import { QuoteContractRef } from "../../quotes/quote-contract-ref";
 import { WhatsAppButton } from "@/components/whatsapp-button";
 import { requireOrg } from "@/lib/auth/org";
 import { listClientInteractions } from "@/lib/clients/interactions";
@@ -68,10 +73,15 @@ export default async function ClientDetailPage({
   const { org } = await requireOrg(slug);
   // getClient confere id do cliente + org da sessão; outra org => 404.
   const client = await getClient(slug, clientId);
-  const [interactions, quotes] = await Promise.all([
+  const [interactions, quotes, contracts] = await Promise.all([
     listClientInteractions(org.id, client.id),
     listQuotesForClient(slug, client.id),
+    listContractsForClient(slug, client.id),
   ]);
+  const openContracts = await getOpenContractsByQuoteIds(
+    slug,
+    quotes.map((quote) => quote.id),
+  );
   const archived = client.archivedAt !== null;
   const address = [client.addressStreet, client.addressCity, client.addressState, client.addressZip]
     .filter(Boolean)
@@ -191,9 +201,39 @@ export default async function ClientDetailPage({
                 </Link>
                 <span className="flex flex-wrap items-center gap-2">
                   <Badge variant={quoteStatusVariant(quote.status)}>{QUOTE_STATUS_LABELS[quote.status]}</Badge>
-                  {quote.status === "accepted" && <Badge variant="outline">{PENDING_CONTRACT_LABEL}</Badge>}
+                  <QuoteContractRef slug={slug} status={quote.status} contract={openContracts[quote.id]} />
                   {quote.archivedAt !== null && <Badge variant="outline">Arquivado</Badge>}
                   <span className="text-muted-foreground">{formatBRL(quote.totalCents)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-4 rounded-lg border p-5">
+        <h2 className="text-sm font-semibold uppercase text-muted-foreground">Contratos</h2>
+        {contracts.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nenhum contrato para este cliente.</p>
+        ) : (
+          <ul className="divide-y text-sm">
+            {contracts.map((contract) => (
+              <li
+                key={contract.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+              >
+                <Link
+                  href={`/app/${slug}/contracts/${contract.id}`}
+                  className="underline-offset-4 hover:underline"
+                >
+                  Nº {contract.number} · {contract.title ?? "Sem título"}
+                </Link>
+                <span className="flex flex-wrap items-center gap-2">
+                  <Badge variant={contractStatusVariant(contract.status)}>
+                    {CONTRACT_STATUS_LABELS[contract.status]}
+                  </Badge>
+                  {contract.archivedAt !== null && <Badge variant="outline">Arquivado</Badge>}
+                  <span className="text-muted-foreground">{formatBRL(contract.totalCents)}</span>
                 </span>
               </li>
             ))}
