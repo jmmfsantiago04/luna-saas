@@ -3,6 +3,13 @@ import { connection } from "next/server";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getClient } from "@/lib/clients";
+import { formatBRL } from "@/lib/money";
+import { listQuotesForClient } from "@/lib/quotes";
+import {
+  PENDING_CONTRACT_LABEL,
+  QUOTE_STATUS_LABELS,
+  quoteStatusVariant,
+} from "../../quotes/format";
 import { WhatsAppButton } from "@/components/whatsapp-button";
 import { requireOrg } from "@/lib/auth/org";
 import { listClientInteractions } from "@/lib/clients/interactions";
@@ -61,7 +68,10 @@ export default async function ClientDetailPage({
   const { org } = await requireOrg(slug);
   // getClient confere id do cliente + org da sessão; outra org => 404.
   const client = await getClient(slug, clientId);
-  const interactions = await listClientInteractions(org.id, client.id);
+  const [interactions, quotes] = await Promise.all([
+    listClientInteractions(org.id, client.id),
+    listQuotesForClient(slug, client.id),
+  ]);
   const archived = client.archivedAt !== null;
   const address = [client.addressStreet, client.addressCity, client.addressState, client.addressZip]
     .filter(Boolean)
@@ -163,6 +173,33 @@ export default async function ClientDetailPage({
           <span className="whitespace-pre-line">{dash(client.notes)}</span>
         </Item>
       </Section>
+
+
+      <section className="space-y-4 rounded-lg border p-5">
+        <h2 className="text-sm font-semibold uppercase text-muted-foreground">Orçamentos</h2>
+        {quotes.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nenhum orçamento para este cliente.</p>
+        ) : (
+          <ul className="divide-y text-sm">
+            {quotes.map((quote) => (
+              <li key={quote.id} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+                <Link
+                  href={`/app/${slug}/quotes/${quote.id}`}
+                  className="underline-offset-4 hover:underline"
+                >
+                  Nº {quote.number} · {quote.title ?? "Sem título"}
+                </Link>
+                <span className="flex flex-wrap items-center gap-2">
+                  <Badge variant={quoteStatusVariant(quote.status)}>{QUOTE_STATUS_LABELS[quote.status]}</Badge>
+                  {quote.status === "accepted" && <Badge variant="outline">{PENDING_CONTRACT_LABEL}</Badge>}
+                  {quote.archivedAt !== null && <Badge variant="outline">Arquivado</Badge>}
+                  <span className="text-muted-foreground">{formatBRL(quote.totalCents)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="space-y-4 rounded-lg border p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

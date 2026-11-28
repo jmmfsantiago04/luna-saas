@@ -187,3 +187,67 @@ export const organizationCommercialSettings = pgTable("organization_commercial_s
   notes: text("notes"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+export const quoteStatus = pgEnum("quote_status", ["draft", "sent", "accepted", "rejected", "expired"]);
+
+/** Commercial quotes (orçamentos): tenant-scoped, with snapshotted prices and conditions. */
+export const quotes = pgTable("quotes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "restrict" }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  status: quoteStatus("status").notNull().default("draft"),
+  number: integer("number").notNull(),
+  title: text("title"),
+  eventDate: date("event_date", { mode: "string" }),
+  validUntil: date("valid_until", { mode: "string" }),
+  notes: text("notes"),
+  reservationPercent: integer("reservation_percent"),
+  cashDiscountPercent: integer("cash_discount_percent"),
+  applyCashDiscount: boolean("apply_cash_discount").notNull().default(false),
+  travelCents: integer("travel_cents").notNull().default(0),
+  commercialNotes: text("commercial_notes"),
+  storiesDeliveryDays: integer("stories_delivery_days"),
+  galleryDeliveryDays: integer("gallery_delivery_days"),
+  alignmentDaysBefore: integer("alignment_days_before"),
+  orgNameSnapshot: text("org_name_snapshot").notNull(),
+  subtotalCents: integer("subtotal_cents").notNull(),
+  discountCents: integer("discount_cents").notNull(),
+  totalCents: integer("total_cents").notNull(),
+  reservationCents: integer("reservation_cents"),
+  sentAt: timestamp("sent_at"),
+  acceptedAt: timestamp("accepted_at"),
+  rejectedAt: timestamp("rejected_at"),
+  expiredAt: timestamp("expired_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  archivedAt: timestamp("archived_at"),
+}, (t) => [
+  index("quotes_org_idx").on(t.organizationId),
+  index("quotes_org_status_idx").on(t.organizationId, t.status),
+  index("quotes_org_client_idx").on(t.organizationId, t.clientId),
+  index("quotes_org_archived_idx").on(t.organizationId, t.archivedAt),
+  uniqueIndex("quotes_org_number_idx").on(t.organizationId, t.number),
+]);
+
+/** Line items of a quote, with snapshotted catalog fields (not live prices). */
+export const quoteItems = pgTable("quote_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  quoteId: uuid("quote_id").notNull().references(() => quotes.id, { onDelete: "cascade" }),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  serviceId: uuid("service_id").references(() => services.id, { onDelete: "set null" }),
+  sortOrder: integer("sort_order").notNull().default(0),
+  name: text("name").notNull(),
+  description: text("description"),
+  durationMinutes: integer("duration_minutes"),
+  quantity: integer("quantity").notNull().default(1),
+  unitPriceCents: integer("unit_price_cents").notNull(),
+  extraHours: integer("extra_hours").notNull().default(0),
+  extraHourPriceCents: integer("extra_hour_price_cents"),
+  plusTravel: boolean("plus_travel").notNull().default(false),
+  deliverables: text("deliverables").array().notNull().default(sql`'{}'::text[]`),
+  lineTotalCents: integer("line_total_cents").notNull(),
+}, (t) => [
+  index("quote_items_quote_idx").on(t.quoteId),
+  index("quote_items_org_idx").on(t.organizationId),
+]);
