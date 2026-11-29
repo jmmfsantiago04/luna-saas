@@ -43,3 +43,6 @@ next-env.d.ts
 *.tmp
 *.log
 .neon
+# AI tooling notes — keep local only
+AGENTS.md
+CLAUDE.md
