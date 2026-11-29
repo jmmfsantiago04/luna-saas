@@ -179,6 +179,7 @@ describe("quotes data layer (integration, neon dev)", { concurrency: false }, as
     contractClauses,
     contractTemplates,
     contractTemplateClauses,
+    receivables,
   } = schema;
 
   async function cleanupFixtures() {
@@ -193,6 +194,7 @@ describe("quotes data layer (integration, neon dev)", { concurrency: false }, as
       "cleanup must not select luna-teste",
     );
     if (orgIds.length > 0) {
+      await db.delete(receivables).where(inArray(receivables.organizationId, orgIds));
       await db.delete(contractClauses).where(inArray(contractClauses.organizationId, orgIds));
       await db.delete(contracts).where(inArray(contracts.organizationId, orgIds));
       await db.delete(contractTemplateClauses).where(inArray(contractTemplateClauses.organizationId, orgIds));
@@ -501,12 +503,11 @@ describe("quotes data layer (integration, neon dev)", { concurrency: false }, as
     assert.equal(contract.clientId, ids.clientA1);
     assert.equal(contract.status, "draft");
 
-    const tables = Object.keys(schema);
-    assert.equal(
-      tables.some((name) => /receivable|invoice|finance/i.test(name)),
-      false,
-      "accept must not depend on a finance table",
-    );
+    const financeRows = await db
+      .select({ id: receivables.id })
+      .from(receivables)
+      .where(eq(receivables.quoteId, ids.quoteSent));
+    assert.equal(financeRows.length, 0, "accept must not create receivables");
   });
 
   it("archiveQuote only allows draft or rejected quotes", async () => {

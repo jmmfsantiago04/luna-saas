@@ -13,6 +13,10 @@ import {
   quotes,
 } from "@/db/schema";
 import { requireOrg } from "@/lib/auth/org";
+import {
+  cancelPendingReceivablesForContract,
+  createReceivablesForSignedContract,
+} from "@/lib/finance";
 import { buildPlaceholderValues, renderClause } from "@/lib/contracts/placeholders";
 import {
   parseContractDraftFields,
@@ -641,20 +645,29 @@ export async function markContractSigned(
   if (existing.status !== "sent") return { ok: false, error: SIGN_ONLY_SENT };
 
   const now = new Date();
-  const updated = await db
-    .update(contracts)
-    .set({ status: "signed", signedAt: now, signedBy: user.id, updatedAt: now })
-    .where(
-      and(
-        eq(contracts.id, id),
-        eq(contracts.organizationId, org.id),
-        eq(contracts.status, "sent"),
-        isNull(contracts.archivedAt),
-      ),
-    )
-    .returning({ id: contracts.id });
+  const updated = await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(contracts)
+      .set({ status: "signed", signedAt: now, signedBy: user.id, updatedAt: now })
+      .where(
+        and(
+          eq(contracts.id, id),
+          eq(contracts.organizationId, org.id),
+          eq(contracts.status, "sent"),
+          isNull(contracts.archivedAt),
+        ),
+      )
+      .returning({ id: contracts.id });
 
-  if (updated.length === 0) notFound();
+    if (rows.length === 0) notFound();
+
+    const generated = await createReceivablesForSignedContract(slug, id, now, tx);
+    if (!generated.ok) {
+      throw new Error(generated.error);
+    }
+    return rows;
+  });
+
   return { ok: true, id: updated[0]!.id };
 }
 
@@ -669,20 +682,25 @@ export async function cancelContract(
   }
 
   const now = new Date();
-  const updated = await db
-    .update(contracts)
-    .set({ status: "cancelled", cancelledAt: now, updatedAt: now })
-    .where(
-      and(
-        eq(contracts.id, id),
-        eq(contracts.organizationId, org.id),
-        eq(contracts.status, existing.status),
-        isNull(contracts.archivedAt),
-      ),
-    )
-    .returning({ id: contracts.id });
+  const updated = await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(contracts)
+      .set({ status: "cancelled", cancelledAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(contracts.id, id),
+          eq(contracts.organizationId, org.id),
+          eq(contracts.status, existing.status),
+          isNull(contracts.archivedAt),
+        ),
+      )
+      .returning({ id: contracts.id });
 
-  if (updated.length === 0) notFound();
+    if (rows.length === 0) notFound();
+    await cancelPendingReceivablesForContract(slug, id, tx);
+    return rows;
+  });
+
   return { ok: true, id: updated[0]!.id };
 }
 

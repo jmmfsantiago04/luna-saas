@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { getClient } from "@/lib/clients";
 import { getOpenContractsByQuoteIds, listContractsForClient } from "@/lib/contracts";
 import { formatBRL } from "@/lib/money";
+import { listReceivablesForPage } from "@/lib/finance";
 import { listQuotesForClient } from "@/lib/quotes";
+import { ReceivablesSection } from "../../financeiro/receivables-section";
 import {
   CONTRACT_STATUS_LABELS,
   contractStatusVariant,
@@ -73,10 +75,11 @@ export default async function ClientDetailPage({
   const { org } = await requireOrg(slug);
   // getClient confere id do cliente + org da sessão; outra org => 404.
   const client = await getClient(slug, clientId);
-  const [interactions, quotes, contracts] = await Promise.all([
+  const [interactions, quotes, contracts, receivables] = await Promise.all([
     listClientInteractions(org.id, client.id),
     listQuotesForClient(slug, client.id),
     listContractsForClient(slug, client.id),
+    listReceivablesForPage(slug, { clientId: client.id }),
   ]);
   const openContracts = await getOpenContractsByQuoteIds(
     slug,
@@ -240,6 +243,15 @@ export default async function ClientDetailPage({
           </ul>
         )}
       </section>
+
+      <ReceivablesSection
+        slug={slug}
+        items={receivables}
+        emptyMessage="Nenhuma parcela para este cliente."
+        financeHref={`/app/${slug}/financeiro?clientId=${client.id}`}
+        showClient={false}
+        showContract={true}
+      />
 
       <section className="space-y-4 rounded-lg border p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

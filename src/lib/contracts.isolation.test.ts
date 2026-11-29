@@ -176,6 +176,7 @@ describe("contracts data layer (integration, neon dev)", { concurrency: false },
     contractClauses,
     contractTemplates,
     contractTemplateClauses,
+    receivables,
   } = schema;
 
   async function cleanupFixtures() {
@@ -190,6 +191,7 @@ describe("contracts data layer (integration, neon dev)", { concurrency: false },
       "cleanup must not select luna-teste",
     );
     if (orgIds.length > 0) {
+      await db.delete(receivables).where(inArray(receivables.organizationId, orgIds));
       await db.delete(contractClauses).where(inArray(contractClauses.organizationId, orgIds));
       await db.delete(contracts).where(inArray(contracts.organizationId, orgIds));
       await db

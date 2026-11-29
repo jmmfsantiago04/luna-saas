@@ -182,6 +182,7 @@ describe("pdf data layer and routes (integration, neon dev)", { concurrency: fal
     contractClauses,
     contractTemplates,
     contractTemplateClauses,
+    receivables,
   } = schema;
 
   async function cleanupFixtures() {
@@ -196,6 +197,7 @@ describe("pdf data layer and routes (integration, neon dev)", { concurrency: fal
       "cleanup must not select luna-teste",
     );
     if (orgIds.length > 0) {
+      await db.delete(receivables).where(inArray(receivables.organizationId, orgIds));
       await db.delete(contractClauses).where(inArray(contractClauses.organizationId, orgIds));
       await db.delete(contracts).where(inArray(contracts.organizationId, orgIds));
       await db

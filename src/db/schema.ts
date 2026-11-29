@@ -1,4 +1,4 @@
-import { pgTable, pgEnum, text, timestamp, uuid, integer, boolean, primaryKey, uniqueIndex, index, date } from "drizzle-orm/pg-core";
+import { pgTable, pgEnum, text, timestamp, uuid, integer, boolean, primaryKey, uniqueIndex, index, date, check } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { INTERACTION_TYPES } from "../lib/clients/interaction-validation";
 
@@ -336,4 +336,31 @@ export const contractClauses = pgTable("contract_clauses", {
 }, (t) => [
   index("contract_clauses_contract_idx").on(t.contractId),
   index("contract_clauses_org_idx").on(t.organizationId),
+]);
+
+export const receivableStatus = pgEnum("receivable_status", ["pending", "paid", "cancelled"]);
+export const receivablePaymentMethod = pgEnum("receivable_payment_method", ["pix", "transfer", "cash", "other"]);
+
+/** Tenant-scoped installments generated from a contract. Amounts are snapshotted; overdue is computed, not stored. */
+export const receivables = pgTable("receivables", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "restrict" }),
+  contractId: uuid("contract_id").notNull().references(() => contracts.id, { onDelete: "restrict" }),
+  quoteId: uuid("quote_id").references(() => quotes.id, { onDelete: "restrict" }),
+  label: text("label").notNull(),
+  position: integer("position").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  dueDate: date("due_date", { mode: "string" }).notNull(),
+  status: receivableStatus("status").notNull().default("pending"),
+  paidAt: timestamp("paid_at"),
+  paymentMethod: receivablePaymentMethod("payment_method"),
+  cancelledAt: timestamp("cancelled_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  check("receivables_amount_cents_positive", sql`${t.amountCents} > 0`),
+  index("receivables_org_status_idx").on(t.organizationId, t.status),
+  index("receivables_org_due_date_idx").on(t.organizationId, t.dueDate),
+  uniqueIndex("receivables_contract_position_idx").on(t.contractId, t.position),
 ]);

@@ -5,8 +5,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { getClient } from "@/lib/clients";
 import { getContractForQuote } from "@/lib/contracts";
 import { formatBahiaDateTime } from "@/lib/dates";
+import { listReceivablesForPage } from "@/lib/finance";
 import { formatBRL } from "@/lib/money";
 import { getQuote, type QuoteItemRow, type QuoteRow } from "@/lib/quotes";
+import { ReceivablesSection } from "../../financeiro/receivables-section";
 import {
   CONTRACT_STATUS_LABELS,
   contractStatusVariant,
@@ -168,9 +170,10 @@ export default async function QuoteDetailPage({
   await connection();
   const { org: slug, quoteId } = await params;
   const { quote, items } = await getQuote(slug, quoteId);
-  const [client, openContract] = await Promise.all([
+  const [client, openContract, receivables] = await Promise.all([
     getClient(slug, quote.clientId),
     quote.status === "accepted" ? getContractForQuote(slug, quote.id) : Promise.resolve(null),
+    listReceivablesForPage(slug, { quoteId: quote.id }),
   ]);
   const archived = quote.archivedAt !== null;
   const listHref = archived ? `/app/${slug}/quotes?status=archived` : `/app/${slug}/quotes`;
@@ -304,6 +307,15 @@ export default async function QuoteDetailPage({
       </Section>
 
       <CommercialSnapshot quote={quote} />
+
+      <ReceivablesSection
+        slug={slug}
+        items={receivables}
+        emptyMessage="As parcelas deste orçamento aparecem quando o contrato correspondente é marcado como assinado."
+        financeHref={`/app/${slug}/financeiro?quoteId=${quote.id}`}
+        showClient={true}
+        showContract={true}
+      />
 
       <p className="text-xs text-muted-foreground">
         Criado em {formatBahiaDateTime(quote.createdAt)}

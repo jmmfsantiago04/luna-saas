@@ -92,6 +92,13 @@
       "when": 1795879294128,
       "tag": "0012_contracts",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795906056901,
+      "tag": "0013_receivables",
+      "breakpoints": true
     }
   ]
 }

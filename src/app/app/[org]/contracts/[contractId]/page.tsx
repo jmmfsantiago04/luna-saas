@@ -3,8 +3,10 @@ import { connection } from "next/server";
 import { Badge } from "@/components/ui/badge";
 import { getContract, type ContractRow } from "@/lib/contracts";
 import { formatBahiaDateTime } from "@/lib/dates";
+import { listReceivablesForPage } from "@/lib/finance";
 import { formatBRL } from "@/lib/money";
 import { getQuote } from "@/lib/quotes";
+import { ReceivablesSection } from "../../financeiro/receivables-section";
 import { ContractActions } from "../contract-actions";
 import { ContractPdfButton } from "../contract-pdf-button";
 import { CONTRACT_STATUS_LABELS, contractStatusVariant, formatDateOnly } from "../format";
@@ -129,7 +131,10 @@ export default async function ContractDetailPage({
   await connection();
   const { org: slug, contractId } = await params;
   const { contract, clauses } = await getContract(slug, contractId);
-  const { quote } = await getQuote(slug, contract.quoteId);
+  const [{ quote }, receivables] = await Promise.all([
+    getQuote(slug, contract.quoteId),
+    listReceivablesForPage(slug, { contractId: contract.id }),
+  ]);
   const archived = contract.archivedAt !== null;
   const listHref = archived ? `/app/${slug}/contracts?status=archived` : `/app/${slug}/contracts`;
 
@@ -204,6 +209,19 @@ export default async function ContractDetailPage({
       </Section>
 
       <CommercialSnapshot contract={contract} />
+
+      <ReceivablesSection
+        slug={slug}
+        items={receivables}
+        emptyMessage={
+          contract.status !== "signed" && contract.status !== "cancelled"
+            ? "As parcelas são geradas quando o contrato é marcado como assinado."
+            : "Nenhuma parcela neste contrato."
+        }
+        financeHref={`/app/${slug}/financeiro?contractId=${contract.id}`}
+        showClient={true}
+        showContract={false}
+      />
 
       <Section title="Cláusulas">
         {clauses.length === 0 ? (
